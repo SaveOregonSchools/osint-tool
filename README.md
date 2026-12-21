@@ -4,6 +4,16 @@ A small Flask app for public-source social-media and ad-library review. The app
 is a plugin console: each module in `queries/` defines its own input form,
 collection logic, preview rows, and CSV export.
 
+The Research Console includes a searchable, categorized directory, grid and
+list views, module help, result filters, a Jobs dashboard and an illustrated
+Pacific Northwest coast banner. Press / in the directory to search.
+
+**Choose your installation mode before starting.** For a personal machine,
+use `OSINT_ACCESS_MODE=standalone`. Shared installations require
+`OSINT_ACCESS_MODE=usermgr` and a private authorizing proxy.
+[Installation, permissions and data isolation](docs/access.md) covers the
+operator command, workspace initialization, worker, recovery and test setup.
+
 The current integrations cover:
 
 - Bluesky public profile, feed, and keyword-search review.
@@ -46,10 +56,10 @@ The current integrations cover:
 - Exports CSV, JSONL, raw JSONL, and URL archive worklists.
 - Keeps local data, evidence captures, browser sessions, exports, and caches out
   of Git.
-- Exposes `/health` for a simple app/plugin smoke check.
+- Provides a local or OSINT Admin health and plugin check.
 - Provides a persistent background-job queue and `/jobs` dashboard for
-  long-running modules, including direct access to completed output folders.
-- Provides a Bearer-token-protected `/api/v1/social-profile-jobs` API for n8n
+  long-running modules and downloads of completed WACZ archives.
+- In standalone mode, provides a Bearer-token-protected `/api/v1/social-profile-jobs` API for n8n
   profile review submissions, status polling, and extracted text/image retrieval.
 - Exposes `/resources` for the evidence checklist and investigator tool links.
 
@@ -107,8 +117,6 @@ prove what personal data was collected, retained, sold, or otherwise used.
 
 ## Current Expansion Notes
 
-The most practical next modules fall into three buckets:
-
 The expansion modules are intentionally grouped by source risk:
 
 - Official or public APIs: YouTube Data API, Google Political Ads BigQuery, Meta
@@ -134,7 +142,7 @@ Important platform caveats:
   historical depth depend on the access tier.
 - Browser-assisted modules should keep the same boundary as the LinkedIn
   modules: user-controlled login, visible pages only, no CAPTCHA/2FA bypass, and
-  no stored credentials.
+  private storage for authenticated browser state.
 
 ## What This App Does Not Do
 
@@ -148,7 +156,12 @@ Important platform caveats:
 - It does not replace screenshots, archives, or other evidence-preservation
   steps for high-value findings.
 
-## Install
+## Personal installation
+
+Use Python 3.11 or newer. Create a private project .env with the line
+`OSINT_ACCESS_MODE=standalone` for unrestricted local use. Preserve any
+existing provider settings. See [.env.example](.env.example) for optional
+values. Do not use this setup for a network service.
 
 ```bash
 cd osint-tool
@@ -181,10 +194,10 @@ On Windows PowerShell, the project virtual environment can run checks with:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
-.\.venv\Scripts\python.exe -m compileall app.py common.py osint_common.py providers queries tests
+.\.venv\Scripts\python.exe -m compileall app.py common.py osint_common.py providers queries tests access.py job_queue.py workspaces.py osint_worker.py register_osint.py console_ui.py
 ```
 
-## Optional Environment Variables
+## Optional standalone environment variables
 
 ```bash
 # Default is https://public.api.bsky.app
@@ -200,7 +213,7 @@ export OSINT_REQUEST_DELAY="0.2"
 export OSINT_USER_AGENT="your-org-social-osint-console/0.1"
 
 # Local SQLite cache/evidence database. The default is data/osint_cache.db.
-export OSINT_DB_PATH="C:\Projects\osint-tool\data\osint_cache.db"
+export OSINT_DB_PATH="$PWD/data/osint_cache.db"
 
 # official, approved, or unofficial
 export OSINT_DATA_ACCESS_MODE="official"
@@ -298,7 +311,7 @@ Run checks before committing:
 
 ```bash
 pytest
-python -m compileall app.py common.py osint_common.py providers queries tests
+python -m compileall app.py common.py osint_common.py providers queries tests access.py job_queue.py workspaces.py osint_worker.py register_osint.py console_ui.py
 ```
 
 The GitHub Actions workflow in `.github/workflows/ci.yml` runs pytest and a

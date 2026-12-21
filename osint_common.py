@@ -11,8 +11,10 @@ from typing import Any, Iterable, Iterator
 from common import classify_text, parse_terms
 
 
+import workspaces as ws
+
 ROOT_DIR = Path(__file__).resolve().parent
-OSINT_DB_PATH = os.getenv("OSINT_DB_PATH", str(ROOT_DIR / "data" / "osint_cache.db"))
+OSINT_DB_PATH = os.getenv("OSINT_DB_PATH", str(ws.DEFAULT_DATA / "osint_cache.db"))
 
 CORE_HEADERS = [
     "source_platform",
@@ -120,7 +122,8 @@ def getenv_required(name: str) -> str:
 
 
 def connect_cache() -> sqlite3.Connection:
-    db_path = Path(OSINT_DB_PATH)
+    ws.checkpoint()
+    db_path = ws.private_path("osint_cache.db", Path(OSINT_DB_PATH))
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
@@ -189,6 +192,7 @@ def init_cache(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    ws.checkpoint()
     conn.commit()
 
 
@@ -227,6 +231,8 @@ def redact_params(params: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in (params or {}).items():
         key_str = str(key)
+        if key_str in {"csrf", "_files"}:
+            continue
         if any(part in key_str.casefold() for part in SECRET_KEY_PARTS):
             out[key_str] = "REDACTED"
         elif isinstance(value, dict):
@@ -246,6 +252,7 @@ def start_query_run(conn: sqlite3.Connection, provider: str, plugin_key: str, pa
         """,
         (provider, plugin_key, stable_json(redact_params(params)), now_utc_iso(), "running"),
     )
+    ws.checkpoint()
     conn.commit()
     return int(cur.lastrowid)
 
@@ -268,6 +275,7 @@ def finish_query_run(
         """,
         (now_utc_iso(), status, error, result_count, stable_json(quota), notes, query_run_id),
     )
+    ws.checkpoint()
     conn.commit()
 
 
@@ -443,6 +451,7 @@ def materialize_rows(
     count = 0
     try:
         for row in row_iter:
+            ws.checkpoint(force=False)
             row.setdefault("query_run_id", query_run_id)
             if "captured_at_utc" not in row or not row["captured_at_utc"]:
                 row["captured_at_utc"] = now_utc_iso()
@@ -454,7 +463,7 @@ def materialize_rows(
         finish_query_run(conn, query_run_id, status="ok", result_count=count)
         return rows
     except Exception as exc:
-        finish_query_run(conn, query_run_id, status="error", result_count=count, error=str(exc))
+        finish_query_run(conn, query_run_id, status="error", result_count=count, error="Provider request failed." if ws.current.get() else str(exc))
         raise
     finally:
         conn.close()

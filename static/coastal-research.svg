@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-900 0 3600 250">
+  <title>Connecting the evidence along the Oregon coast</title>
+  <desc>A lighthouse shines over a rocky Pacific headland at dusk. A magnifying glass reveals connections between public records, photographs and online conversations.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#254768"/><stop offset=".26" stop-color="#4b91a9"/>
+      <stop offset=".5" stop-color="#ffb38d"/><stop offset=".67" stop-color="#ffde9e"/>
+      <stop offset="1" stop-color="#fbd28c"/>
+    </linearGradient>
+    <linearGradient id="water" x2=".05" y2="1">
+      <stop stop-color="#86c5bf"/><stop offset=".45" stop-color="#37899b"/><stop offset="1" stop-color="#13465f"/>
+    </linearGradient>
+    <radialGradient id="dusk">
+      <stop stop-color="#fff4bd"/><stop offset=".37" stop-color="#ffc677" stop-opacity=".78"/>
+      <stop offset="1" stop-color="#fb9472" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="haze" gradientUnits="userSpaceOnUse" x1="305" x2="1040">
+      <stop stop-color="#112747"/><stop offset=".46" stop-color="#123451"/>
+      <stop offset=".74" stop-color="#143757" stop-opacity=".7"/><stop offset="1" stop-color="#163758" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="beam">
+      <stop stop-color="#fff6c7" stop-opacity=".9"/><stop offset="1" stop-color="#fffbd8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".6" y2="1">
+      <stop stop-color="#fff3ba"/><stop offset=".55" stop-color="#ffcc68"/><stop offset="1" stop-color="#ed8d36"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".6" y2="1">
+      <stop stop-color="#227f90"/><stop offset=".53" stop-color="#14516b"/><stop offset="1" stop-color="#0d3851"/>
+    </linearGradient>
+    <linearGradient id="handle" x2="0" y2="1">
+      <stop stop-color="#438d95"/><stop offset=".45" stop-color="#19617b"/><stop offset="1" stop-color="#0a3b54"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".5" y2="1">
+      <stop stop-color="#fffce7"/><stop offset="1" stop-color="#e6d299"/>
+    </linearGradient>
+    <path id="fir" d="M0 0-4 15-8 24-4 22-12 37-6 35-16 51-9 48-19 65-12 62-23 81-12 78-26 96-3 91V104H3V92L24 94 13 78 21 80 11 63 19 66 9 48 16 51 5 33 12 36 4 21 7 23Z"/>
+    <g id="copse">
+      <use href="#fir" transform="translate(0 23) scale(.6 .78)"/>
+      <use href="#fir" transform="translate(16 6) scale(.65 .95)"/>
+      <use href="#fir" transform="translate(34 35) scale(.52 .67)"/>
+      <use href="#fir" transform="translate(48 -8) scale(.72 1.1)"/>
+      <use href="#fir" transform="translate(65 22) scale(.68 .87)"/>
+      <use href="#fir" transform="translate(80 29) scale(.55 .8)"/>
+      <use href="#fir" transform="translate(93 2) scale(.71 1.02)"/>
+    </g>
+    <g id="woods">
+      <use href="#copse"/>
+      <use href="#copse" transform="translate(107 18) scale(1 .83)"/>
+      <use href="#copse" transform="translate(210 -14) scale(1 1.16)"/>
+      <use href="#copse" transform="translate(320 7) scale(1 .95)"/>
+    </g>
+    <g id="star" fill="#ffebb2"><circle r="3"/><circle r="7" fill="none" stroke="#ffdf90" stroke-opacity=".5"/></g>
+    <path id="gull" fill="#1d4c61" d="M0 5q5-4 10 0Q15-3 24 0Q16 1 11 8Q6 4 0 5Z"/>
+  </defs>
+  <!-- Evening sky over the Pacific. -->
+  <path fill="url(#sky)" d="M-900 0H2700V250H-900Z"/>
+  <ellipse cx="1196" cy="126" rx="240" ry="143" fill="url(#dusk)"/>
+  <circle cx="1196" cy="126" r="34" fill="#fff0b4"/>
+  <g fill="#ffdfb5" opacity=".65">
+    <path d="m953 81 88-7 37 3 22-1 78 5Zm132 9 54-2 24 1 20-3 32 4Zm90-35 39-3 21 0 14-3 41 5Z"/>
+    <path d="m804 38 139-5 62 6ZM1204 130l65-5 91 5ZM1501 69l150-8 17-3 49 5 80 5Z"/>
+  </g>
+  <g fill="#f3fce7" opacity=".85">
+    <circle cx="1084" cy="18" r="1.7"/><circle cx="1128" cy="46" r="1.5"/>
+    <circle cx="1190" cy="16" r="1"/><circle cx="1234" cy="29" r="2"/>
+    <circle cx="1296" cy="11" r="1.4"/><circle cx="1479" cy="25" r="2"/>
+    <circle cx="1528" cy="12" r="1.2"/><circle cx="1591" cy="38" r="1.7"/>
+  </g>
+  <use href="#gull" transform="translate(1112 73) scale(.8)"/>
+  <use href="#gull" transform="translate(1131 59) scale(1.1)"/>
+  <use href="#gull" transform="translate(1156 72) scale(.62)"/>
+  <path fill="#6f96a1" d="m922 99 68-9 52 12 49 29 22-2 49 21H910Zm308 52 17-6 23 1 22-14 36-4 34-13 46-2 18-10 60-3 40-12 15 1 34-14 23 3 27-16 83-1V160Z"/>
+  <path fill="#417f92" d="M553 29 710 68 754 61 820 76 854 75 916 98 964 100 1021 112 1122 147V158H533Zm685 130 43-16 34 3 43-18 61-5 47-4 72-21 32-3 39-14 58 0 108-26 109 1V161Z"/>
+  <path fill="url(#water)" d="M450 150H2700V250H450Z"/>
+  <!-- Broken reflections, sea stacks and whitecaps. -->
+  <path fill="#ffe3a0" d="M1120 150h166l-111 4 39 1 19 3-53 1 21 2 22 2-80 1 40-4-47-3 55-4Zm38 19 74-2-23 3-15 3-41-1Zm-4 10 52-3 36 3-41 1 21 2-74 3 42-5Zm1 12 71-3-33 4 16 3-53 2Zm19 13 59-1-29 4Zm-42 13 81-3-12 3Z"/>
+  <path fill="#b7d9c9" d="M1106 168h45l-15 2Zm111 6 63-3 68 3-75 2Zm-10 19 75-4 28 4-59 2Zm-115 11 66-4-5 3Zm104 21 98-3 18 4-78 1ZM1138 236l77-2-22 2Z"/>
+  <path fill="#205a73" d="m1215 164 14-6 5-11 5-4 3-10 9-11 7 3 4 9 7 3 6 12 3 9 15 6Zm-65-8 7-13 4-4 4 2 8 15Z"/>
+  <path fill="#e8af79" d="m1229 158 5-11 5-4 3-10 9-11-4 13-5 11-4 2Z"/>
+  <path fill="#c6e4cc" d="M1215 164h78l-31 3Zm-88 36 39-3-13 4-29 1Zm106-19 23-2 42 1-49 2Z"/>
+  <!-- The headland, signal house and lantern. -->
+  <g fill="#19566b">
+    <path d="M640 76 883 95 956 127 1000 132 1060 149 1113 154 1142 172 966 169 746 174Z"/>
+    <use href="#woods" transform="translate(815 45) skewY(18) scale(.57 .5)"/>
+  </g>
+  <path fill="#0e435e" d="M729 95 887 110 950 122 1027 123 1055 129 1091 134 1115 153 1113 165 1129 169 1149 186 892 188 820 146Z"/>
+  <path fill="#286d78" d="M928 130 989 114 1010 121 1033 118 1060 120 1080 127 1100 133 1115 153 1079 137 1054 133 1032 128 1019 132Z"/>
+  <path fill="#d28762" d="M1079 137 1115 153 1113 165 1108 154 1098 152Z"/>
+  <path fill="#ffdfa2" d="m1001 108 4-12h21l9 10v14h-34Z"/>
+  <path fill="#8aafb1" d="M1001 106h17v14h-17Z"/>
+  <path fill="#d15c45" d="M995 106l9-11h23l9 11-10-9-9 9Z"/>
+  <path fill="#10384d" d="M1004 110h4v5h-4zm6 0h4v5h-4zm14-1h4v11h-4Z"/>
+  <path fill="url(#beam)" d="M1045 47 1284-7V49L1045 51Z"/>
+  <path fill="#fdf3cc" d="m1039 58-9 63 29 1-7-64Z"/>
+  <path fill="#89aeb4" d="m1039 58-9 63h10l3-63Z"/>
+  <path fill="#d85643" d="M1037 73h17l2 12h-21Z"/>
+  <path fill="#a23c39" d="M1037 73h5v12h-7Z"/>
+  <path fill="#163952" d="M1034 56h23l-4 7h-15Zm1-13 10-9 11 9Zm4-1h13v14h-13Zm4 68h5v12h-5Zm1-16h3v6h-3Z"/>
+  <path fill="#fff4bd" d="M1041 44h9v10h-9Z"/>
+  <path stroke="#163952" fill="none" stroke-width="1.5" d="M1035 56v-5h21v5m-11-22v-5"/>
+  <circle cx="1045" cy="49" r="24" fill="url(#dusk)"/>
+  <circle cx="1045" cy="49" r="4" fill="#fffbd5"/>
+  <g fill="#0e394f">
+    <path d="M678 85 873 106 1019 146 1059 160 1098 183 1103 193 1144 208 1149 229 1231 250H620ZM1231 226l133-62 122-23 120-42 99 4 84-52L2700 0v250H1231Z"/>
+    <use href="#woods" transform="translate(770 58) skewY(17) scale(.63 .54)"/>
+    <use href="#woods" transform="translate(964 122) skewY(22) scale(.31 .26)"/>
+    <use href="#woods" transform="translate(1450 107) skewY(-14) scale(.84 .56)"/>
+  </g>
+  <path fill="#98c8bd" d="m1102 193 41 10-12 1 36 9-28-4-19-9Zm42-7h20l-11 3-29-2Z"/>
+  <g fill="#092d43">
+    <path d="M-900 59 791 78 1006 180 1104 222 1195 250H-900ZM1141 250l105-31 99-12 116-27 171-70 182-57L1925 0H2700V250Z"/>
+    <use href="#copse" transform="translate(801 -51) skewY(25) scale(1.54 1.72)"/>
+    <use href="#woods" transform="translate(938 109) skewY(23) scale(.47 .7)"/>
+    <use href="#woods" transform="translate(1256 195) skewY(-12) scale(.8 .33)"/>
+    <use href="#copse" transform="translate(1498 57) skewY(-18) scale(1.23 1.2)"/>
+    <use href="#woods" transform="translate(1634 -32) skewY(-19) scale(1.85 1.53)"/>
+  </g>
+  <path fill="url(#haze)" d="M-900 0h1940v250H-900Z"/>
+  <path fill="#072439" d="M1110 250 1245 228 1300 204 1450 200 1523 180 1671 156 1885 250Z"/>
+  <!-- Digital sources connected above the archive. -->
+  <g stroke="#c2fff0" stroke-width="1.7" fill="none" opacity=".75">
+    <path d="M1265 80 1310 28 1352 60M1265 80l62 54M1438 67l75-30 45 69-83 26"/>
+    <path stroke-dasharray="5 5" d="M1266 78 1384 13 1513 37M1310 28l74-15"/>
+  </g>
+  <use href="#star" x="1310" y="28"/>
+  <use href="#star" x="1384" y="13"/>
+  <use href="#star" x="1558" y="106"/>
+  <g stroke="#a9ebe5" stroke-width="2" fill="#13506a">
+    <circle cx="1265" cy="80" r="21"/>
+    <circle cx="1513" cy="37" r="22"/>
+  </g>
+  <g stroke="#eeffec" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="1265" cy="80" r="12"/>
+    <ellipse cx="1265" cy="80" rx="5" ry="12"/>
+    <path d="M1254 76h22m0 8h-22"/>
+    <path d="M1501 28h24v17h-13l-7 6v-6h-4Zm6 6h12m-12 5h8"/>
+  </g>
+  <!-- Public filings and a photographic record. -->
+  <ellipse cx="1401" cy="225" rx="183" ry="11" fill="#041729"/>
+  <g transform="translate(1300 56) rotate(-9)">
+    <rect x="-6" y="7" width="119" height="155" rx="4" fill="#508294"/>
+    <rect x="-3" y="4" width="119" height="155" rx="4" fill="#adcdca"/>
+    <path d="M0 0h94l25 25v131H0Z" fill="url(#paper)"/>
+    <path d="M94 0v25h25Z" fill="#e3b570"/>
+    <path fill="#277a86" d="M13 23 29 13 45 23ZM14 35h30v3H14ZM17 25h4v9h-4Zm10 0h4v9h-4Zm10 0h4v9h-4Zm14-9h32v5H51Zm0 10h22v4H51Z"/>
+    <path fill="#7fadb1" d="M14 47h90v4H14Zm0 10h67v4H14Zm0 10h87v4H14ZM14 77h59v4H14Zm0 10h80v4H14Zm0 10h75v4H14ZM14 111h94v4H14Z"/>
+  </g>
+  <g transform="translate(1276 142) rotate(-12)">
+    <rect y="4" width="101" height="78" rx="2" fill="#47748a"/>
+    <rect width="101" height="78" rx="2" fill="#fff2cd"/>
+    <path fill="#7fc7c5" d="M7 7h87v53H7Z"/>
+    <circle fill="#ffdf87" cx="29" cy="25" r="10"/>
+    <path fill="#327689" d="M7 49 32 35l9 6L62 20l32 27v13H7Z"/>
+    <path fill="#14455d" d="M7 52 26 44l18 4 35-16 15 9v19H7Z"/>
+    <path fill="#c2b889" d="M7 66h50v4H7Z"/>
+  </g>
+  <!-- The lens enlarges the network on the paper. -->
+  <g transform="translate(1424 117)">
+    <g transform="rotate(42)">
+      <rect x="53" y="-9" width="48" height="23" rx="4" fill="#b4622c"/>
+      <rect x="53" y="-10" width="48" height="18" rx="4" fill="url(#gold)"/>
+      <rect x="87" y="-14" width="76" height="30" rx="10" fill="url(#handle)" stroke="#082639" stroke-width="3"/>
+      <path fill="url(#gold)" d="M89-15h9v31h-9Zm60 1h6v28h-6Z"/>
+      <path stroke="#69b6b3" stroke-linecap="round" stroke-width="2" d="M103-9h41"/>
+    </g>
+    <circle cy="5" r="68" fill="#744429"/>
+    <circle r="68" fill="url(#gold)"/>
+    <circle r="58" fill="url(#glass)" stroke="#813f25" stroke-width="3"/>
+    <circle r="55" fill="none" stroke="#59abac" stroke-width="2"/>
+    <path stroke="#b2e3d4" fill="none" stroke-width="2.5" d="M-36 10-20-23 17-34 36 1 16 33-18 28-36 10 0-1 17-34M-20-23 0-1 16 33M-18 28 0-1 36 1"/>
+    <g fill="#d4fff1">
+      <circle cx="-36" cy="10" r="5"/><circle cx="-20" cy="-23" r="5"/>
+      <circle cx="36" cy="1" r="5"/><circle cx="-18" cy="28" r="5"/>
+    </g>
+    <g fill="#ffc368" stroke="#ffdf90" stroke-width="2">
+      <circle cx="17" cy="-34" r="6"/><circle cx="16" cy="33" r="6"/><circle cy="-1" r="9"/>
+    </g>
+    <path d="M-46-16A49 49 0 0 1-7-48" stroke="#d5fff4" stroke-linecap="round" stroke-width="4" fill="none" opacity=".7"/>
+    <path d="M-60-22A65 65 0 0 1-31-56" stroke="#fff6cb" stroke-linecap="round" stroke-width="3" fill="none"/>
+  </g>
+</svg>

@@ -3,12 +3,13 @@ from __future__ import annotations
 import html
 import os
 import re
-import time
 from datetime import date, datetime, time as dt_time, timedelta, timezone
 from typing import Any, Iterable
 from urllib.parse import urlparse
 
 import requests
+
+import workspaces as ws
 
 
 APPVIEW_BASE = os.getenv("BSKY_APPVIEW_BASE", "https://public.api.bsky.app").rstrip("/")
@@ -27,8 +28,34 @@ class OsintApiError(RuntimeError):
         self.body = body
 
 
+def protected_linkedin_url(url: str) -> str:
+    """Accept only profile routes on the provider in a hosted browser."""
+    if not ws.current.get():
+        return url
+    if "://" not in url:
+        url = "https://" + url
+    if not re.fullmatch(
+        r"https://(?:[a-z0-9-]+\.)?linkedin\.com/(?:in|pub)/[\w%.-]+(?:/[\w%./-]*)?(?:[?#][^\s]*)?",
+        url, re.IGNORECASE | re.ASCII,
+    ) or any(part in {".", ".."} for part in urlparse(url).path.split("/")):
+        raise ValueError("Use an HTTPS LinkedIn profile URL.")
+    return url
+
+
+class ResearchSession(requests.Session):
+    def send(self, request, **kwargs):
+        ws.checkpoint()
+        response = super().send(request, **kwargs)
+        try:
+            ws.checkpoint(force=False)
+        except ws.AccessLost:
+            response.close()
+            raise
+        return response
+
+
 def make_session() -> requests.Session:
-    session = requests.Session()
+    session = ResearchSession()
     session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
     return session
 
@@ -52,7 +79,7 @@ def xrpc_get(endpoint: str, params: dict[str, Any] | None = None, *, session: re
             wait = min(float(retry_after), 30.0) if retry_after else 3.0
         except ValueError:
             wait = 3.0
-        time.sleep(wait)
+        ws.wait(wait)
         resp = session.get(url, params=params or {}, timeout=HTTP_TIMEOUT)
 
     if not resp.ok:

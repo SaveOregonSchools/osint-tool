@@ -1,0 +1,81 @@
+{% macro icon(name) -%}
+  <svg class="icon" aria-hidden="true" focusable="false"><use href="{{ url_for('static', filename='icons.svg') }}#{{ name }}"></use></svg>
+{%- endmacro %}
+{% macro heading(key, label) -%}
+  <h1 class="page-heading"><span class="tile-icon" data-icon="{{ key }}">{{ icon(key) }}</span>{{ label }}</h1>
+{%- endmacro %}
+{% macro csrf_field() -%}
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+{%- endmacro %}
+{% macro filter_rows(table_id, label) -%}
+  <div class="toolbar row-filter" hidden>
+    <label for="filter-{{ table_id }}">{{ label }}</label>
+    <input type="search" id="filter-{{ table_id }}" aria-controls="{{ table_id }}" placeholder="Search all columns" autocomplete="off" spellcheck="false">
+    <span role="status" class="subtle"></span>
+  </div>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ title }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='menu.css') }}">
+  <script defer src="{{ url_for('static', filename='console.js') }}"></script>
+  {% block head %}{% endblock %}
+</head>
+<body{% if protected %} data-restore-url="{{ url_for('query_page', qkey=qkey) if qkey else url_for(request.endpoint) }}"{% endif %}>
+<a class="skip" href="#main">Skip to content</a>
+{% set organization_url = "https://www.saveoregonschools.com/" %}
+{% set source_url = "https://github.com/SaveOregonSchools/osint-tool" %}
+<header class="site-header">
+  <div class="wrap masthead">
+    <a class="home-link" href="{{ url_for('home') }}"{% if request.endpoint != 'home' %} aria-label="Home"{% endif %}>
+      <span class="app-mark">{{ icon('research') }}</span>Social OSINT Query Console
+    </a>
+    <nav aria-label="Main">
+      <a href="{{ url_for('home') }}"{% if request.endpoint in ('home', 'query_page', 'run') %} aria-current="page"{% endif %}>{{ icon('grid') }}Modules</a>
+      <a href="{{ url_for('jobs_page') }}"{% if request.endpoint == 'jobs_page' %} aria-current="page"{% endif %}>{{ icon('activity') }}Jobs</a>
+      <a href="{{ url_for('resources') }}"{% if request.endpoint == 'resources' %} aria-current="page"{% endif %}>{{ icon('folder') }}Resources</a>
+      <a href="{{ url_for('evidence_checklist') }}" aria-label="Evidence Checklist">{{ icon('review') }}Checklist</a>
+    </nav>
+    {% if protected %}
+    <details class="user-menu">
+      <summary aria-label="UserMgr account menu, {{ actor.role }}">
+        <span class="user-initial" aria-hidden="true">{{ icon('people') }}</span>
+        <span class="user-role">{{ actor.role }}</span>
+      </summary>
+      <div class="surface">
+        <div class="user-identity">OSINT · {{ actor.role }}</div>
+        <a href="{{ usermgr_origin }}/usermgr/">My Apps</a>
+        <a href="{{ usermgr_origin }}/usermgr/account">My account</a>
+        <a href="{{ usermgr_origin }}/usermgr/signout">Sign out</a>
+      </div>
+    </details>
+    {% else %}
+    <span class="user-role standalone">Standalone</span>
+    {% endif %}
+    <a class="brand-link" href="{{ organization_url }}" aria-label="Save Oregon Schools website">
+      <img class="brand-logo" src="{{ url_for('static', filename='save-oregon-schools-logo.png') }}" alt="Save Oregon Schools">
+    </a>
+  </div>
+</header>
+<main id="main">
+  {% block banner %}{% endblock %}
+  <div class="wrap workspace">
+    {% block content %}{% endblock %}
+  </div>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <span>Copyright &copy; {{ year }} Save Oregon Schools, LLC.</span>
+    <a href="{{ organization_url }}">www.saveoregonschools.com</a>
+    {% if toolbox_home_url and not protected %}<a class="button-link toolbox-link" href="{{ toolbox_home_url }}">All tools</a>{% endif %}
+    <a href="{{ source_url }}">Source code</a>
+    <a href="{{ source_url }}/blob/main/LICENSE">AGPLv3 license</a>
+    <a href="{{ source_url }}/blob/main/TRADEMARKS.md">Trademark notice</a>
+  </div>
+</footer>
+</body>
+</html>

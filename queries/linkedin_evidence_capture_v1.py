@@ -38,6 +38,9 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse, urlunparse
 
+from common import protected_linkedin_url
+import workspaces as ws
+
 try:
     from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 except Exception:  # pragma: no cover - lets plugin load before dependency install
@@ -83,10 +86,6 @@ HEADERS = [
 ]
 
 BASE_DIR = Path(__file__).resolve().parents[1]
-MODULE_DATA_DIR = BASE_DIR / "data" / "linkedin_evidence_capture_v1"
-RUNS_DIR = MODULE_DATA_DIR / "runs"
-USER_DATA_DIR = MODULE_DATA_DIR / "browser_profile"
-DB_PATH = MODULE_DATA_DIR / "linkedin_evidence_capture.sqlite"
 
 SECTION_SPECS = [
     ("main", ""),
@@ -137,15 +136,7 @@ def _truthy(value: Any) -> bool:
 
 
 def _checkbox(form: Dict[str, Any], name: str, default: bool = True) -> bool:
-    """Return a boolean option submitted by render_fields().
-
-    v1.9 avoids relying on normal checkbox submission, because unchecked HTML
-    checkboxes are omitted from request.form and the surrounding app flattens
-    form values. Each visible checkbox is paired with a hidden field using the
-    real option name. JavaScript updates that hidden value to 1 or 0, and run()
-    reads only the hidden value. A fallback reads older checkbox names so older
-    saved forms still work.
-    """
+    """A presence field distinguishes an unchecked option from its initial default."""
     if name in form:
         return _truthy(form.get(name, ""))
     if f"{name}__checkbox" in form:
@@ -158,14 +149,10 @@ def _checkbox(form: Dict[str, Any], name: str, default: bool = True) -> bool:
 def _checkbox_input(form: Dict[str, Any], name: str, label: str, default: bool = True) -> str:
     current = _checkbox(form, name, default)
     checked = "checked" if current else ""
-    hidden_value = "1" if current else "0"
     safe_name = html.escape(name, quote=True)
-    safe_id = html.escape(f"{name}_value", quote=True)
-    safe_label = label
     return (
-        f'<input type="hidden" id="{safe_id}" name="{safe_name}" value="{hidden_value}">'
-        f'<label><input type="checkbox" name="{safe_name}__checkbox" value="1" {checked} '
-        f'onchange="document.getElementById(\'{safe_id}\').value=this.checked?\'1\':\'0\'"> {safe_label}</label>'
+        f'<input type="hidden" name="{safe_name}__present" value="1">'
+        f'<label><input type="checkbox" name="{safe_name}__checkbox" value="1" {checked}> {label}</label>'
     )
 
 
@@ -194,6 +181,7 @@ def normalize_linkedin_url(url: str) -> str:
         return ""
     if not re.match(r"^https?://", url, flags=re.I):
         url = "https://" + url
+    url = protected_linkedin_url(url)
     parsed = urlparse(url)
     netloc = parsed.netloc.lower()
     if "linkedin.com" not in netloc:
@@ -219,10 +207,11 @@ def detail_url(profile_url: str, detail_slug: str) -> str:
 
 
 def init_storage() -> None:
-    MODULE_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.private_path('linkedin_evidence_capture_v1').mkdir(parents=True, exist_ok=True)
+    ws.private_path('linkedin_evidence_capture_v1/runs').mkdir(parents=True, exist_ok=True)
+    ws.private_path('linkedin_evidence_capture_v1/browser_profile').mkdir(parents=True, exist_ok=True)
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_evidence_capture_v1/linkedin_evidence_capture.sqlite')) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS evidence_runs (
@@ -325,7 +314,7 @@ def parse_targets(csv_text: str) -> List[Target]:
             url = normalize_linkedin_url(row.get(url_key, ""))
             if not url:
                 continue
-            targets.append(Target(input_name=(row.get(name_key, "") if name_key else "").strip(), linkedin_url=url, notes=(row.get(notes_key, "") if notes_key else "").strip()))
+            targets.append(Target(input_name=(row.get(name_key, "") if name_key else "").strip(), linkedin_url=protected_linkedin_url(url), notes=(row.get(notes_key, "") if notes_key else "").strip()))
     else:
         for row in rows:
             url_idx = next((i for i, cell in enumerate(row) if _looks_like_url(cell)), None)
@@ -340,7 +329,7 @@ def parse_targets(csv_text: str) -> List[Target]:
             elif len(row) > 1:
                 name = row[1]
                 notes = " | ".join(row[2:])
-            targets.append(Target(input_name=name, linkedin_url=url, notes=notes))
+            targets.append(Target(input_name=name, linkedin_url=protected_linkedin_url(url), notes=notes))
 
     if not targets:
         raise ValueError("No usable LinkedIn profile URLs were found in the input.")
@@ -351,6 +340,17 @@ def render_fields(form: Dict[str, Any]) -> str:
     def val(name: str, default: str = "") -> str:
         return html.escape(str(form.get(name, default) or ""), quote=True)
 
+    browser = _checkbox_input(form, "headless", "Run headless after signing in with a visible browser", False)
+    note = """
+    <div class="notice">
+      <b>Output location:</b> <code>data/linkedin_evidence_capture_v1/runs/&lt;timestamp&gt;/</code><br>
+      This module keeps a separate browser profile at <code>data/linkedin_evidence_capture_v1/browser_profile/</code> so it does not mix with the earlier LinkedIn collector.
+    </div>
+    """
+    if ws.current.get():
+        browser = ""
+        note = ('<div class="notice">The server uses a dedicated headless browser profile. '
+                'Ask the operator to prepare it first. Captures stay in your private workspace.</div>')
     return f"""
     <div class="grid">
       <div>
@@ -382,7 +382,7 @@ def render_fields(form: Dict[str, Any]) -> str:
 
     <div class="row">
       <label for="csv_text">Paste CSV / name+URL rows</label>
-      <textarea id="csv_text" name="csv_text" style="min-height:150px" placeholder="person_name,linkedin_url,notes&#10;Stephen Abbott,https://www.linkedin.com/in/stephen-e-abbott/,sample">{html.escape(str(form.get('csv_text','') or ''))}</textarea>
+      <textarea id="csv_text" name="csv_text" style="min-height:150px" placeholder="person_name,linkedin_url,notes&#10;Example Researcher,https://www.linkedin.com/in/example/,sample">{html.escape(str(form.get('csv_text','') or ''))}</textarea>
     </div>
 
     <div class="row" style="border:1px solid #ddd; border-radius:8px; padding:10px; background:#fbfbfb;">
@@ -401,13 +401,10 @@ def render_fields(form: Dict[str, Any]) -> str:
       {_checkbox_input(form, 'save_profile_photos', 'Save profile headshots', True)}
       {_checkbox_input(form, 'scroll_main_page', 'Scroll main profile page to bottom before capture', True)}
       {_checkbox_input(form, 'scroll_detail_pages', 'Scroll selected detail pages to bottom before capture', True)}
-      {_checkbox_input(form, 'headless', 'Run headless; not recommended because login/2FA usually requires a visible browser', False)}
+      {browser}
     </div>
 
-    <div class="notice">
-      <b>Output location:</b> <code>data/linkedin_evidence_capture_v1/runs/&lt;timestamp&gt;/</code><br>
-      This module keeps a separate browser profile at <code>data/linkedin_evidence_capture_v1/browser_profile/</code> so it does not mix with the earlier LinkedIn collector.
-    </div>
+    {note}
     """
 
 
@@ -434,12 +431,15 @@ def is_logged_in(context, page) -> bool:
 
 
 def wait_for_login(context, page, wait_seconds: int) -> None:
+    ws.checkpoint()
     page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded", timeout=60000)
     start = time.time()
+    ws.checkpoint(force=False)
     while time.time() - start < wait_seconds:
+        ws.checkpoint(force=False)
         if is_logged_in(context, page):
             return
-        time.sleep(2)
+        ws.wait(2)
     raise TimeoutError(
         "Timed out waiting for LinkedIn login. Complete login/2FA in the browser window, then rerun or increase Login/2FA wait seconds."
     )
@@ -462,7 +462,9 @@ def dismiss_obvious_popups(page) -> None:
             btn = page.get_by_role("button", name=re.compile(f"^{re.escape(label)}$", re.I))
             if btn.count() > 0:
                 btn.first.click(timeout=1000)
-                time.sleep(0.5)
+                ws.wait(0.5)
+        except ws.AccessLost:
+            raise
         except Exception:
             pass
 
@@ -532,7 +534,7 @@ def scroll_to_bottom(page, max_scrolls: int, pause_seconds: float) -> Dict[str, 
             stats = page.evaluate(js) or {}
             last_stats = stats
             max_height = int(stats.get("max_height") or 0)
-            time.sleep(pause_seconds)
+            ws.wait(pause_seconds)
             if max_height <= int(last_max_height or 0):
                 stable_count += 1
             else:
@@ -540,8 +542,10 @@ def scroll_to_bottom(page, max_scrolls: int, pause_seconds: float) -> Dict[str, 
             last_max_height = max_height
             if stable_count >= 2:
                 break
+        except ws.AccessLost:
+            raise
         except Exception:
-            time.sleep(pause_seconds)
+            ws.wait(pause_seconds)
 
     # Return to the top after loading, so screenshots and any subsequent routines start cleanly.
     try:
@@ -557,7 +561,9 @@ def scroll_to_bottom(page, max_scrolls: int, pause_seconds: float) -> Dict[str, 
           }
         }
         """)
-        time.sleep(0.8)
+        ws.wait(0.8)
+    except ws.AccessLost:
+        raise
     except Exception:
         pass
 
@@ -636,15 +642,20 @@ def expand_about_more(page, max_rounds: int = 1) -> Dict[str, Any]:
                     attempts.append({"label": result.get("reason"), "ok": False, "testid": "", "scoped_to": "about"})
                 break
             total_clicked += clicked
-            time.sleep(1.0)
+            ws.wait(1.0)
             if page.url != original_url:
                 errors.append(f"Unsafe About expander navigation: {page.url}")
                 try:
+                    ws.checkpoint()
                     page.goto(original_url, wait_until="domcontentloaded", timeout=60000)
-                    time.sleep(1.0)
+                    ws.wait(1.0)
+                except ws.AccessLost:
+                    raise
                 except Exception as nav_exc:
                     errors.append(f"Failed to return after unsafe navigation: {nav_exc}")
                 break
+        except ws.AccessLost:
+            raise
         except Exception as exc:
             errors.append(str(exc))
             break
@@ -724,6 +735,8 @@ def detect_profile_sections(page) -> Dict[str, Any]:
     """
     try:
         return page.evaluate(js) or {"sections": {}, "headings": [], "detailLinks": []}
+    except ws.AccessLost:
+        raise
     except Exception as exc:
         return {"sections": {}, "headings": [], "detailLinks": [], "error": str(exc)}
 
@@ -777,6 +790,8 @@ def classify_detail_page(page, section: str) -> Dict[str, Any]:
     """
     try:
         return page.evaluate(js, labels.get(section, [section])) or {"status": "unknown", "reason": "no result"}
+    except ws.AccessLost:
+        raise
     except Exception as exc:
         return {"status": "unknown", "reason": str(exc), "error": str(exc)}
 
@@ -787,6 +802,8 @@ def save_json_only_section_metadata(page, target_dir: Path, section: str, status
     page_title = ""
     try:
         page_title = page.title()
+    except ws.AccessLost:
+        raise
     except Exception:
         pass
     meta = {
@@ -803,6 +820,7 @@ def save_json_only_section_metadata(page, target_dir: Path, section: str, status
         "detail_classification": classification,
         "json_only_reason": "Detail section was empty or could not be confirmed as populated; HTML/PNG not saved.",
     }
+    ws.checkpoint(force=False)
     meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     return meta_path
 
@@ -811,10 +829,16 @@ def update_json_metadata(json_path: Path, updates: Dict[str, Any]) -> None:
     try:
         data = json.loads(json_path.read_text(encoding="utf-8")) if json_path.exists() else {}
         data.update(updates)
+        ws.checkpoint(force=False)
         json_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    except ws.AccessLost:
+        raise
     except Exception as exc:
         try:
+            ws.checkpoint(force=False)
             json_path.with_suffix('.json_update_error.txt').write_text(str(exc), encoding="utf-8", errors="replace")
+        except ws.AccessLost:
+            raise
         except Exception:
             pass
 
@@ -826,21 +850,28 @@ def save_capture(page, target_dir: Path, section: str, save_screenshot: bool, ca
     meta_path = target_dir / f"{section}.json"
 
     content = page.content()
+    ws.checkpoint(force=False)
     html_path.write_text(content, encoding="utf-8", errors="replace")
 
     screenshot_path: Optional[Path] = None
     if save_screenshot:
         try:
+            ws.checkpoint()
             page.screenshot(path=str(png_path), full_page=True, timeout=60000)
             screenshot_path = png_path
+        except ws.AccessLost:
+            raise
         except Exception as exc:
             # Keep HTML even if screenshot fails.
             screenshot_path = None
+            ws.checkpoint(force=False)
             (target_dir / f"{section}_screenshot_error.txt").write_text(str(exc), encoding="utf-8", errors="replace")
 
     page_title = ""
     try:
         page_title = page.title()
+    except ws.AccessLost:
+        raise
     except Exception:
         pass
 
@@ -855,6 +886,7 @@ def save_capture(page, target_dir: Path, section: str, save_screenshot: bool, ca
         "screenshot_size_bytes": screenshot_path.stat().st_size if screenshot_path and screenshot_path.exists() else 0,
         "capture_stats": capture_stats or {},
     }
+    ws.checkpoint(force=False)
     meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     return html_path, screenshot_path, meta
 
@@ -885,6 +917,8 @@ def capture_profile_photo(page, target_dir: Path) -> Dict[str, Any]:
         locator = page.locator('[aria-label="Profile photo"] img[src]').first
         try:
             count = page.locator('[aria-label="Profile photo"] img[src]').count()
+        except ws.AccessLost:
+            raise
         except Exception:
             count = 0
 
@@ -893,6 +927,8 @@ def capture_profile_photo(page, target_dir: Path) -> Dict[str, Any]:
             alt_locator = page.locator('a[componentkey="topcard-logo-image-referencekey"] img[src], a[href*="/in/"] [aria-label="Profile photo"] img[src]').first
             try:
                 alt_count = page.locator('a[componentkey="topcard-logo-image-referencekey"] img[src], a[href*="/in/"] [aria-label="Profile photo"] img[src]').count()
+            except ws.AccessLost:
+                raise
             except Exception:
                 alt_count = 0
             if alt_count > 0:
@@ -901,14 +937,17 @@ def capture_profile_photo(page, target_dir: Path) -> Dict[str, Any]:
 
         if count <= 0:
             result["error"] = "No profile-photo img element was found. Profile may use a placeholder/SVG or image may be hidden."
+            ws.checkpoint(force=False)
             meta_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
             return result
 
         try:
             locator.scroll_into_view_if_needed(timeout=10000)
+        except ws.AccessLost:
+            raise
         except Exception:
             pass
-        time.sleep(0.5)
+        ws.wait(0.5)
 
         src = locator.get_attribute("src", timeout=10000) or ""
         srcset = locator.get_attribute("srcset", timeout=10000) or ""
@@ -918,20 +957,28 @@ def capture_profile_photo(page, target_dir: Path) -> Dict[str, Any]:
         # If LinkedIn shows only a placeholder SVG, there may be no useful img src.
         if not src and not srcset:
             result["error"] = "Profile-photo element was found, but no src/srcset was available."
+            ws.checkpoint(force=False)
             meta_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
             return result
 
+        ws.checkpoint(force=False)
         locator.screenshot(path=str(out_path), timeout=30000)
         result["status"] = "ok"
         result["profile_photo_path"] = _short_path(out_path)
         result["profile_photo_size_bytes"] = out_path.stat().st_size if out_path.exists() else 0
+        ws.checkpoint(force=False)
         meta_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
         return result
+    except ws.AccessLost:
+        raise
     except Exception as exc:
         result["status"] = "error"
         result["error"] = str(exc)
         try:
+            ws.checkpoint(force=False)
             meta_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+        except ws.AccessLost:
+            raise
         except Exception:
             pass
         return result
@@ -940,8 +987,9 @@ def capture_profile_photo(page, target_dir: Path) -> Dict[str, Any]:
 def capture_one_section(page, url: str, target_dir: Path, section: str, max_scrolls: int, scroll_pause: float, delay_seconds: float, save_screenshot: bool, do_scroll: bool = True) -> Tuple[str, str, str]:
     """Return status, html_path, screenshot_path for a single page/section."""
     try:
+        ws.checkpoint()
         page.goto(url, wait_until="domcontentloaded", timeout=90000)
-        time.sleep(delay_seconds)
+        ws.wait(delay_seconds)
         dismiss_obvious_popups(page)
         if section == "main":
             # Main profile page: only expand the About-section "more" text. Do not click
@@ -987,8 +1035,11 @@ def capture_one_section(page, url: str, target_dir: Path, section: str, max_scro
 
         html_path, screenshot_path, _meta = save_capture(page, target_dir, section, save_screenshot, capture_stats=capture_stats)
         return "ok", _short_path(html_path), _short_path(screenshot_path)
+    except ws.AccessLost:
+        raise
     except Exception as exc:
         err_path = target_dir / f"{section}_error.txt"
+        ws.checkpoint(force=False)
         err_path.write_text(str(exc), encoding="utf-8", errors="replace")
         return "error", "", ""
 
@@ -1016,7 +1067,8 @@ def build_row(target_id: int, target: Target, status: str, paths: Dict[str, Dict
 
 
 def save_row_to_db(run_id: str, row: List[str]) -> None:
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_evidence_capture_v1/linkedin_evidence_capture.sqlite')) as conn:
         conn.execute(
             """
             INSERT INTO evidence_captures (
@@ -1035,6 +1087,7 @@ def save_row_to_db(run_id: str, row: List[str]) -> None:
 
 def write_manifest(run_dir: Path, rows: List[List[str]]) -> Path:
     manifest = run_dir / "manifest.csv"
+    ws.checkpoint(force=False)
     with manifest.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow(HEADERS)
@@ -1068,11 +1121,11 @@ def run(form: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
     save_profile_photos = _checkbox(form, "save_profile_photos", True)
     scroll_main_page = _checkbox(form, "scroll_main_page", True)
     scroll_detail_pages = _checkbox(form, "scroll_detail_pages", True)
-    headless = _checkbox(form, "headless", False)
+    headless = bool(ws.current.get()) or _checkbox(form, "headless", False)
 
     run_id = _run_id()
-    run_dir = RUNS_DIR / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = ws.private_path('linkedin_evidence_capture_v1/runs') / run_id
+    run_dir.mkdir(parents=True, exist_ok=False)
     rows: List[List[str]] = []
 
     run_settings = {
@@ -1090,9 +1143,11 @@ def run(form: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
             ]
         },
     }
+    ws.checkpoint(force=False)
     (run_dir / "run_settings.json").write_text(json.dumps(run_settings, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_evidence_capture_v1/linkedin_evidence_capture.sqlite')) as conn:
         conn.execute(
             "INSERT INTO evidence_runs (run_id, created_at, source_label, target_count, notes) VALUES (?,?,?,?,?)",
             (run_id, _now(), "CSV/text input", len(targets), "LinkedIn Evidence Capture v1.9 - section-aware detail capture + optional profile photos"),
@@ -1100,7 +1155,7 @@ def run(form: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=str(USER_DATA_DIR),
+            user_data_dir=str(ws.private_path('linkedin_evidence_capture_v1/browser_profile')),
             headless=headless,
             viewport={"width": 1400, "height": 950},
             accept_downloads=False,
@@ -1147,6 +1202,8 @@ def run(form: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
                         "profile_photo_capture": profile_photo_info,
                         "profile_photo_path": profile_photo_info.get("profile_photo_path", ""),
                     })
+                except ws.AccessLost:
+                    raise
                 except Exception:
                     pass
             if main_status != "ok":
@@ -1167,10 +1224,12 @@ def run(form: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
                     "detail_section_detection_method": "detail_page_classification",
                     "detail_section_detection_note": "Main profile cards are not used as the gate because LinkedIn may not load lower profile cards into the main-page DOM.",
                 })
+            except ws.AccessLost:
+                raise
             except Exception:
                 pass
 
-            time.sleep(max(1.0, delay_seconds / 2.0))
+            ws.wait(max(1.0, delay_seconds / 2.0))
 
             for section_name, section_slug in selected_detail_sections:
                 url = detail_url(target.linkedin_url, section_slug)
@@ -1193,7 +1252,7 @@ def run(form: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
                 else:
                     errors.append(f"{section_name}: capture failed")
                 # Small pause between section pages.
-                time.sleep(max(1.0, delay_seconds / 2.0))
+                ws.wait(max(1.0, delay_seconds / 2.0))
 
             try:
                 update_json_metadata(target_dir / "main.json", {
@@ -1204,6 +1263,8 @@ def run(form: Dict[str, Any]) -> Tuple[List[str], List[List[str]]]:
                         if name not in attempted_detail_sections
                     ],
                 })
+            except ws.AccessLost:
+                raise
             except Exception:
                 pass
 
@@ -1229,9 +1290,9 @@ def export_rows(form: Dict[str, Any]) -> Iterable[List[str]]:
 
 def _latest_run_dir() -> Optional[Path]:
     try:
-        if not RUNS_DIR.exists():
+        if not ws.private_path('linkedin_evidence_capture_v1/runs').exists():
             return None
-        dirs = [p for p in RUNS_DIR.iterdir() if p.is_dir()]
+        dirs = [p for p in ws.private_path('linkedin_evidence_capture_v1/runs').iterdir() if p.is_dir()]
         if not dirs:
             return None
         return max(dirs, key=lambda p: p.stat().st_mtime)
@@ -1246,8 +1307,8 @@ def _resolve_safe_output_path(raw_path: str) -> Path:
         candidate = raw.resolve() if raw.is_absolute() else (BASE_DIR / raw).resolve()
     else:
         latest = _latest_run_dir()
-        candidate = latest.resolve() if latest else RUNS_DIR.resolve()
-    allowed_root = MODULE_DATA_DIR.resolve()
+        candidate = latest.resolve() if latest else ws.private_path('linkedin_evidence_capture_v1/runs').resolve()
+    allowed_root = ws.private_path('linkedin_evidence_capture_v1').resolve()
     if candidate != allowed_root and allowed_root not in candidate.parents:
         raise ValueError(f"Refusing to open a path outside {allowed_root}: {candidate}")
     if not candidate.exists():
@@ -1269,6 +1330,7 @@ def _open_in_file_manager(path: Path) -> None:
 
 def result_actions(form: Dict[str, Any], headers: List[str], rows: List[List[str]]) -> str:
     """Optional hook used by patched app.py to show a post-run action button."""
+    from flask import session, url_for
     if not rows:
         return ""
     run_dir = str(form.get("_lec_last_run_dir") or "")
@@ -1280,7 +1342,8 @@ def result_actions(form: Dict[str, Any], headers: List[str], rows: List[List[str
     return f'''
     <div class="notice">
       <b>LEC output:</b> <code>{folder_label}</code><br>
-      <form method="post" action="/plugin_action" style="display:inline-block; margin-top:8px;">
+      <form method="post" action="{url_for('plugin_action')}"  style="display:inline-block; margin-top:8px;">
+        <input type="hidden" name="csrf" value="{session.get('csrf', '')}">
         <input type="hidden" name="qkey" value="{META['key']}">
         <input type="hidden" name="action" value="open_output_folder">
         <input type="hidden" name="path" value="{html.escape(run_dir, quote=True)}">

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block content %}
+{{ heading('activity', 'Background Jobs') }}
+<p class="query-intro">Follow collection progress and download completed results. Queued jobs can run while this page is closed.</p>
+<div class="stats-row">
+  {% for state, total in counts.items() %}
+    <div class="stat-card" data-state="{{ state }}">{{ state|capitalize }}<b>{{ total }}</b></div>
+  {% endfor %}
+</div>
+<form class="toolbar panel job-controls" method="get" action="{{ url_for('jobs_page') }}" autocomplete="off"{% if active and refresh_seconds %} data-refresh-ms="{{ refresh_seconds * 1000 }}"{% endif %}>
+  <label for="refresh">Auto-refresh interval</label>
+  <input id="refresh" name="refresh" type="number" min="0" max="3600" step="1" value="{{ refresh_seconds }}" aria-describedby="refresh-hint">
+  <span id="refresh-hint" class="subtle">seconds (0 turns it off)</span>
+  <button class="secondary" type="submit">Apply</button>
+  <span class="subtle" role="status">
+    {% if active and refresh_seconds %}
+      Refreshes every {{ refresh_seconds }} seconds. Filtering pauses refresh.
+    {% elif active %}
+      Auto-refresh is off.
+    {% else %}
+      Auto-refresh waits until work is active.
+    {% endif %}
+  </span>
+</form>
+{% if jobs %}
+  {{ filter_rows("jobs-table", "Filter jobs") }}
+  <div class="result-grid" tabindex="0" role="region" aria-label="Background jobs">
+    <table id="jobs-table">
+      <thead><tr><th>Job</th><th>Status</th><th>Progress</th><th>Submitted</th><th>Module</th><th>Output</th><th>Results</th><th>Source</th></tr></thead>
+      <tbody>
+      {% for job in jobs %}
+        {% set result = job.result or {} %}
+        <tr>
+          <td><b>{{ job.label }}</b><br><span class="subtle">{{ job.id[:8] }} · group {{ job.group_id[:12] }}</span></td>
+          <td><span class="status-pill" data-state="{{ job.status }}">{{ job.status }}</span></td>
+          <td>{{ job.progress_current }}/{{ job.progress_total }}<br><span class="subtle">{{ job.message }}</span></td>
+          <td>{{ job.created_at }}</td>
+          <td>{{ job.module_key|replace('_',' ')|title }}</td>
+          <td>
+            {% if result.status %}<b>{{ result.status }}</b><br>{% endif %}
+            {% if result.wacz_path and not protected %}<code>{{ result.wacz_path }}</code><br>{% endif %}
+            {% if result.wacz_bytes %}<span class="subtle">{{ result.wacz_bytes }} bytes</span><br>{% endif %}
+            {% if result.content_path %}
+              <span class="subtle">Posts: <b>{{ result.get('post_count', 0) }}</b>{% if result.oldest_post_at %} · oldest {{ result.oldest_post_at }}{% endif %}{% if result.newest_post_at %} · newest {{ result.newest_post_at }}{% endif %}</span><br>
+              <span class="subtle">Coverage: {{ result.get('completeness_status', 'unknown') }}</span><br>
+            {% endif %}
+            {% if result.x_session_state %}
+              <span class="subtle">X session: <b>{{ result.x_session_state }}</b>{% if result.x_account_handle %} as @{{ result.x_account_handle }}{% endif %}{% if result.x_auth_cache_hit %} (cached){% endif %}</span><br>
+            {% endif %}
+            {% if result.profile_refresh_status %}<span class="subtle">Profile: {{ result.profile_refresh_status }}</span><br>{% endif %}
+            {% if result.reauthentication_command and result.x_session_state not in ('verified', 'authenticated') %}
+              {% if protected %}
+                <span class="subtle">Ask the operator to check your archive profile.</span>
+              {% else %}
+                <details>
+                  <summary>{% if result.reauthentication_required %}Reauthenticate X{% else %}Repair or recheck the X profile{% endif %}</summary>
+                  <div class="subtle">Run on the archive host. On a remote Linux server, run the SSH tunnel locally first, then open <code>http://127.0.0.1:9223/</code>. Complete X login and 2FA, verify the account, click <b>Create Profile</b>, and rerun with <code>{{ result.reauthentication_profile_filename }}</code>.</div>
+                  <pre>{{ result.ssh_tunnel_command }}</pre>
+                  <pre>{{ result.reauthentication_command }}</pre>
+                </details>
+              {% endif %}
+            {% endif %}
+          </td>
+          <td>{% if job.status == 'completed' %}<a href="{{ url_for('download_job_result', job_id=job.id) }}">Download</a>{% endif %}</td>
+          <td>
+            {% if result.target_url is string and result.target_url.startswith(('https://', 'http://')) %}<a href="{{ result.target_url }}" target="_blank" rel="noreferrer">View source</a>{% endif %}
+            {% if job.error %}<p class="err">{{ job.error }}</p>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  <div class="surface empty-state">
+    {{ icon('folder') }}
+    <h2>No background jobs have been submitted yet.</h2>
+    {% if can_run('social_media_archive') %}<a href="{{ url_for('query_page', qkey='social_media_archive') }}">Open Social Media Archive</a>{% endif %}
+  </div>
+{% endif %}
+{% endblock %}

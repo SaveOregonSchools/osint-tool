@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import subprocess
+
 import tarfile
 import tempfile
 import threading
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urlencode, urlparse
 
+import workspaces as ws
 from providers.wacz_content import XCaptureInspection, inspect_x_wacz
 
 
@@ -259,7 +261,7 @@ def validate_social_url(value: str, platform: str) -> str:
     }
     if platform not in allowed:
         raise ValueError(f"Unsupported platform: {platform}")
-    if host not in allowed[platform]:
+    if parsed.username is not None or parsed.port not in (443, None) or host not in allowed[platform]:
         raise ValueError(f"Expected a {platform.title()} URL, received: {value}")
     if parsed.scheme.casefold() != "https":
         raise ValueError("Archive targets must use HTTPS.")
@@ -525,6 +527,7 @@ def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            ws.checkpoint(force=False)
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -803,6 +806,7 @@ def _promote_refreshed_profile(candidate: Path, profile_path: Path) -> str:
     try:
         os.chmod(staged_path, original_mode)
         _validate_browser_profile_archive(staged_path)
+        ws.checkpoint()
         staged_path.replace(profile_path)
     finally:
         if staged_path.exists():
@@ -828,6 +832,34 @@ def _stop_container(executable: str, container_name: str) -> None:
             pass
 
 
+def _run_container(command, *, timeout, **kwargs):
+    """Allow an active caller to continue. On loss, stop only its named container."""
+    if not ws.current.get():
+        return subprocess.run(command, timeout=timeout, **kwargs)
+    ws.checkpoint()
+    name = command[command.index("--name") + 1]
+    deadline = time.monotonic() + timeout
+    kwargs.pop("capture_output")
+    kwargs.pop("check")
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs) as process:
+        try:
+            while True:
+                try:
+                    stdout, stderr = process.communicate(timeout=2)
+                    break
+                except subprocess.TimeoutExpired:
+                    ws.checkpoint()
+                    if time.monotonic() >= deadline:
+                        raise
+        except BaseException:
+            _stop_container(command[0], name)
+            if process.poll() is None:
+                process.kill()
+            raise
+        ws.checkpoint()
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 def _run_x_auth_preflight_once(
     *,
     executable: str,
@@ -837,7 +869,9 @@ def _run_x_auth_preflight_once(
 ) -> tuple[str, str, int | None, str, str]:
     if not X_AUTH_PREFLIGHT_BEHAVIOR.is_file():
         return "indeterminate", "", None, "not_attempted", "The X authentication behavior file is missing."
-    with tempfile.TemporaryDirectory(prefix="osint-x-auth-") as temporary:
+    # Docker resolves bind paths on the host, outside a service's PrivateTmp.
+    parent = profile_path.parent if ws.current.get() else None
+    with tempfile.TemporaryDirectory(prefix="osint-x-auth-", dir=parent) as temporary:
         work_dir = Path(temporary)
         container_name = slugify(f"osint-x-auth-{os.getpid()}-{time.time_ns()}", 62)
         command = build_x_auth_preflight_command(
@@ -849,7 +883,7 @@ def _run_x_auth_preflight_once(
             container_name=container_name,
         )
         try:
-            completed = subprocess.run(
+            completed = _run_container(
                 command,
                 capture_output=True,
                 text=True,
@@ -993,6 +1027,7 @@ def _relative_or_absolute(path: Path, base_dir: Path) -> str:
 
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     """Replace a JSON metadata file only after its complete contents are on disk."""
+    ws.checkpoint(force=False)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     temporary.replace(path)
@@ -1065,6 +1100,7 @@ def _validate_wacz_package(wacz: Path) -> None:
                 gzip_members = 0
                 with package.open(resource_path) as handle:
                     for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        ws.checkpoint(force=False)
                         digest.update(chunk)
                         pending = chunk if validate_gzip else b""
                         while pending:
@@ -1189,6 +1225,7 @@ def execute_archive_plan(
     run_id: str,
     x_authentication: XAuthenticationPreflight | None = None,
 ) -> tuple[Path, list[ArchiveResult]]:
+    ws.checkpoint()
     executable = docker_executable()
     check_docker(executable)
     if not profile_path.is_file():
@@ -1206,6 +1243,7 @@ def execute_archive_plan(
         )
 
     run_dir = module_data_dir / "runs" / run_id
+    ws.checkpoint()
     run_dir.mkdir(parents=True, exist_ok=False)
     settings_payload = asdict(settings)
     plan_payload = {
@@ -1280,7 +1318,7 @@ def execute_archive_plan(
         error = ""
         crawler_returncode: int | None = None
         try:
-            completed = subprocess.run(
+            completed = _run_container(
                 command,
                 capture_output=True,
                 text=True,

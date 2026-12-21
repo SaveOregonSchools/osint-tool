@@ -33,6 +33,9 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse, urlunparse
 
+from common import protected_linkedin_url
+import workspaces as ws
+
 try:
     from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 except Exception:  # pragma: no cover - lets plugin load even before dependency installed
@@ -89,11 +92,6 @@ HEADERS = [
 ]
 
 BASE_DIR = Path(__file__).resolve().parents[1]
-DATA_DIR = BASE_DIR / "data"
-DB_PATH = DATA_DIR / "linkedin_profiles.db"
-SNAPSHOT_DIR = DATA_DIR / "linkedin_snapshots"
-EXPORT_DIR = DATA_DIR / "linkedin_exports"
-USER_DATA_DIR = DATA_DIR / "linkedin_browser_profile"
 
 
 @dataclass
@@ -121,11 +119,12 @@ def _safe_int(value: str, default: int) -> int:
 
 
 def init_db() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    EXPORT_DIR.mkdir(parents=True, exist_ok=True)
-    USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.private_path('').mkdir(parents=True, exist_ok=True)
+    ws.private_path('linkedin_snapshots').mkdir(parents=True, exist_ok=True)
+    ws.private_path('linkedin_exports').mkdir(parents=True, exist_ok=True)
+    ws.private_path('linkedin_browser_profile').mkdir(parents=True, exist_ok=True)
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS linkedin_profile_jobs (
@@ -180,8 +179,24 @@ def init_db() -> None:
 
 
 def render_fields(form: Dict[str, str]) -> str:
-    # The app.py patch included in this package enables multipart file upload.
-    # CSV paste is kept as a fallback and is also useful for quick tests.
+    login = "Open the visible browser and complete sign-in and any second factor."
+    headless_option = f"""
+      <label>Headless browser?</label>
+      <select name="headless">
+        <option value="false" {'selected' if form.get('headless','false') == 'false' else ''}>No - visible browser</option>
+        <option value="true" {'selected' if form.get('headless') == 'true' else ''}>Yes - not recommended</option>
+      </select>
+
+    """
+    note = """
+    <p class="linkedin-note">
+      First run may require: <code>pip install playwright</code> then <code>python -m playwright install chromium</code>.
+      The persistent browser profile is stored under <code>data/linkedin_browser_profile</code> so you usually do not need to log in every time.
+    </p>
+    """
+    if ws.current.get():
+        login = "The server uses your private, headless browser profile. Ask the operator to prepare it first."
+        headless_option = note = ""
     return f"""
     <style>
       .linkedin-help {{ background:#f7f7f7; border:1px solid #ddd; border-radius:6px; padding:10px; margin:10px 0; }}
@@ -191,7 +206,7 @@ def render_fields(form: Dict[str, str]) -> str:
     </style>
     <div class="linkedin-help">
       <b>CSV columns:</b> <code>person_name</code> and <code>linkedin_url</code> are preferred. Also accepted: <code>name</code>, <code>profile_url</code>, <code>url</code>, <code>notes</code>.<br>
-      <b>Login/2FA:</b> a visible browser will open. Log in manually and complete any challenge in that browser. The collector will not start profiles until LinkedIn creates a normal logged-in session cookie.
+      <b>Login/2FA:</b> {login}
     </div>
 
     <div class="linkedin-grid">
@@ -199,7 +214,7 @@ def render_fields(form: Dict[str, str]) -> str:
       <input type="file" name="linkedin_csv_file" accept=".csv,text/csv">
 
       <label><b>Or paste CSV</b></label>
-      <textarea name="csv_text" rows="8" placeholder="person_name,linkedin_url,notes\nJane Smith,https://www.linkedin.com/in/example/,PFL lead">{html.escape(form.get('csv_text',''))}</textarea>
+      <textarea name="csv_text" rows="8" placeholder="person_name,linkedin_url,notes\nExample Researcher,https://www.linkedin.com/in/example/,sample">{html.escape(form.get('csv_text',''))}</textarea>
 
       <label>Source label</label>
       <input name="source_label" value="{html.escape(form.get('source_label','LinkedIn profile batch'))}">
@@ -213,12 +228,7 @@ def render_fields(form: Dict[str, str]) -> str:
       <label>Login wait, minutes</label>
       <input type="number" name="login_wait_minutes" value="{html.escape(form.get('login_wait_minutes','15'))}" min="1" max="60">
 
-      <label>Headless browser?</label>
-      <select name="headless">
-        <option value="false" {'selected' if form.get('headless','false') == 'false' else ''}>No - visible browser</option>
-        <option value="true" {'selected' if form.get('headless') == 'true' else ''}>Yes - not recommended</option>
-      </select>
-
+      {headless_option}
       <label>Save HTML snapshots?</label>
       <select name="save_html">
         <option value="true" {'selected' if form.get('save_html','true') == 'true' else ''}>Yes</option>
@@ -231,15 +241,14 @@ def render_fields(form: Dict[str, str]) -> str:
         <option value="false" {'selected' if form.get('save_screenshots') == 'false' else ''}>No</option>
       </select>
     </div>
-    <p class="linkedin-note">
-      First run may require: <code>pip install playwright</code> then <code>python -m playwright install chromium</code>.
-      The persistent browser profile is stored under <code>data/linkedin_browser_profile</code> so you usually do not need to log in every time.
-    </p>
+    {note}
     """
 
 
 def _csv_text_from_form(form: Dict[str, str]) -> str:
-    # Patched app.py adds uploaded CSV text here. Fallback to pasted CSV.
+    files = form.get("_files")
+    if files and (file := files.get("linkedin_csv_file")):
+        return file.read().decode("utf-8-sig")
     uploaded = form.get("_uploaded_linkedin_csv_file_text", "") or form.get("_uploaded_file_text", "")
     return uploaded or form.get("csv_text", "") or ""
 
@@ -302,7 +311,7 @@ def parse_targets(csv_text: str) -> List[Target]:
             seen.add(url)
             targets.append(Target(
                 input_name=clean(row.get(name_col)) if name_col else "",
-                linkedin_url=url,
+                linkedin_url=protected_linkedin_url(url),
                 notes=clean(row.get(notes_col)) if notes_col else "",
             ))
     else:
@@ -323,7 +332,7 @@ def parse_targets(csv_text: str) -> List[Target]:
             notes = ""
             if len(cells) > url_idx + 1:
                 notes = ", ".join(c for c in cells[url_idx + 1:] if c)
-            targets.append(Target(input_name=name, linkedin_url=url, notes=notes))
+            targets.append(Target(input_name=name, linkedin_url=protected_linkedin_url(url), notes=notes))
 
     if not targets:
         raise ValueError("CSV parsed successfully, but no LinkedIn URLs were found.")
@@ -331,7 +340,8 @@ def parse_targets(csv_text: str) -> List[Target]:
 
 def _create_job(targets: List[Target], source_label: str) -> int:
     init_db()
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
         cur = conn.execute(
             "INSERT INTO linkedin_profile_jobs(created_at, source_label, status, notes) VALUES (?,?,?,?)",
             (_now(), source_label, "running", f"{len(targets)} targets queued"),
@@ -353,7 +363,8 @@ def _target_rows(job_id: int, limit: Optional[int] = None) -> List[Tuple]:
     if limit:
         sql += " LIMIT ?"
         args.append(limit)
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
         return conn.execute(sql, args).fetchall()
 
 
@@ -586,10 +597,13 @@ def _parse_detail_page_items(page, kind: str, max_items: int = 25) -> List[Dict[
 def _visit_detail_and_parse(page, profile_url: str, section: str, kind: str, max_items: int) -> List[Dict[str, str]]:
     url = _detail_url(profile_url, section)
     try:
+        ws.checkpoint()
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(2500)
         _scroll_page(page, steps=7)
         return _parse_detail_page_items(page, kind=kind, max_items=max_items)
+    except ws.AccessLost:
+        raise
     except Exception:
         return []
 
@@ -601,6 +615,7 @@ def _extract_profile(page, linkedin_url: str) -> Dict[str, object]:
     noisy for this project and not worth collecting.
     """
     # Main profile page for identity/top-card/about/evidence.
+    ws.checkpoint()
     page.goto(linkedin_url, wait_until="domcontentloaded", timeout=60000)
     page.wait_for_timeout(3000)
     _scroll_page(page, steps=6)
@@ -616,6 +631,7 @@ def _extract_profile(page, linkedin_url: str) -> Dict[str, object]:
 
     # Fallback to main-page section parsing if detail pages produced nothing.
     if not experience_items:
+        ws.checkpoint()
         page.goto(linkedin_url, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(1500)
         _scroll_page(page, steps=6)
@@ -656,6 +672,8 @@ def _has_linkedin_session_cookie(page) -> bool:
     """
     try:
         cookies = page.context.cookies(["https://www.linkedin.com"])
+    except ws.AccessLost:
+        raise
     except Exception:
         return False
     return any(c.get("name") == "li_at" and c.get("value") for c in cookies)
@@ -665,6 +683,8 @@ def _page_looks_logged_in(page) -> bool:
     url = (page.url or "").lower()
     try:
         body = page.locator("body").inner_text(timeout=2500).lower()
+    except ws.AccessLost:
+        raise
     except Exception:
         body = ""
     login_wall_terms = [
@@ -688,14 +708,17 @@ def _wait_for_manual_login(page, wait_minutes: int) -> None:
     # Start at the feed/login gate before touching target profiles. The user can log in
     # and complete 2FA/challenges in the visible browser window. Collection starts only
     # after a real session is detected.
+    ws.checkpoint()
     page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded", timeout=60000)
     deadline = time.time() + wait_minutes * 60
+    ws.checkpoint(force=False)
     while time.time() < deadline:
+        ws.checkpoint(force=False)
         if _is_logged_in(page):
             # Give LinkedIn a moment to finish redirects after 2FA before loading targets.
             page.wait_for_timeout(1500)
             return
-        time.sleep(3)
+        ws.wait(3)
     raise TimeoutError(
         f"Timed out after {wait_minutes} minutes waiting for LinkedIn login. "
         "Run again and complete the login/2FA challenge in the browser window, or increase Login wait minutes."
@@ -703,7 +726,8 @@ def _wait_for_manual_login(page, wait_minutes: int) -> None:
 
 
 def _mark_target(target_id: int, status: str, error: str = "") -> None:
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
         conn.execute(
             "UPDATE linkedin_profile_targets SET status=?, error_message=?, collected_at=? WHERE id=?",
             (status, error, _now(), target_id),
@@ -711,7 +735,8 @@ def _mark_target(target_id: int, status: str, error: str = "") -> None:
 
 
 def _save_result(target_id: int, profile: Dict[str, object], screenshot_path: str, html_path: str) -> None:
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
         conn.execute(
             """
             INSERT INTO linkedin_profile_results(
@@ -749,7 +774,7 @@ def collect_profiles(job_id: int, form: Dict[str, str]) -> None:
     max_profiles = _safe_int(form.get("max_profiles", "25"), 25)
     delay_seconds = max(3, _safe_int(form.get("delay_seconds", "8"), 8))
     wait_minutes = max(1, _safe_int(form.get("login_wait_minutes", "15"), 15))
-    headless = form.get("headless", "false") == "true"
+    headless = bool(ws.current.get()) or form.get("headless", "false") == "true"
     save_html = form.get("save_html", "true") == "true"
     save_screenshots = form.get("save_screenshots", "true") == "true"
 
@@ -757,7 +782,7 @@ def collect_profiles(job_id: int, form: Dict[str, str]) -> None:
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=str(USER_DATA_DIR),
+            user_data_dir=str(ws.private_path('linkedin_browser_profile')),
             headless=headless,
             viewport={"width": 1400, "height": 950},
             slow_mo=75,
@@ -770,11 +795,13 @@ def collect_profiles(job_id: int, form: Dict[str, str]) -> None:
             for target_id, input_name, linkedin_url, notes in targets:
                 try:
                     _mark_target(target_id, "running")
+                    ws.checkpoint()
                     page.goto(linkedin_url, wait_until="domcontentloaded", timeout=60000)
                     page.wait_for_timeout(3500)
 
                     if not _is_logged_in(page):
                         _wait_for_manual_login(page, wait_minutes)
+                        ws.checkpoint()
                         page.goto(linkedin_url, wait_until="domcontentloaded", timeout=60000)
                         page.wait_for_timeout(3500)
 
@@ -787,26 +814,32 @@ def collect_profiles(job_id: int, form: Dict[str, str]) -> None:
 
                     # Return to the main profile page before saving evidence files.
                     # The parser may have visited /details/experience/, /details/education/, etc.
+                    ws.checkpoint()
                     page.goto(linkedin_url, wait_until="domcontentloaded", timeout=60000)
                     page.wait_for_timeout(2000)
 
                     if save_html:
-                        html_file = SNAPSHOT_DIR / f"{stem}.html"
+                        html_file = ws.private_path('linkedin_snapshots') / f"{stem}.html"
+                        ws.checkpoint(force=False)
                         html_file.write_text(page.content(), encoding="utf-8")
                         html_path = str(html_file)
                     if save_screenshots:
-                        screenshot_file = SNAPSHOT_DIR / f"{stem}.png"
+                        screenshot_file = ws.private_path('linkedin_snapshots') / f"{stem}.png"
+                        ws.checkpoint()
                         page.screenshot(path=str(screenshot_file), full_page=True)
                         screenshot_path = str(screenshot_file)
 
                     _save_result(target_id, profile, screenshot_path, html_path)
                     _mark_target(target_id, "collected")
-                    time.sleep(delay_seconds)
+                    ws.wait(delay_seconds)
+                except ws.AccessLost:
+                    raise
                 except Exception as e:
                     _mark_target(target_id, "error", str(e))
-                    time.sleep(delay_seconds)
+                    ws.wait(delay_seconds)
         finally:
-            with sqlite3.connect(DB_PATH) as conn:
+            ws.checkpoint()
+            with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
                 remaining = conn.execute(
                     "SELECT COUNT(*) FROM linkedin_profile_targets WHERE job_id=? AND status IN ('queued','running')",
                     (job_id,),
@@ -829,6 +862,8 @@ def collect_profiles(job_id: int, form: Dict[str, str]) -> None:
 def _item_value(items: List[Dict[str, str]], index: int, key: str) -> str:
     try:
         return str(items[index].get(key, "") or "")
+    except ws.AccessLost:
+        raise
     except Exception:
         return ""
 
@@ -902,7 +937,8 @@ def _result_select_sql() -> str:
 
 
 def _preview_rows(job_id: int) -> List[List[str]]:
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
         rows = conn.execute(_result_select_sql(), (job_id,)).fetchall()
     return [_flatten_result_row(tuple(r)) for r in rows]
 
@@ -934,7 +970,8 @@ def export_rows(form: Dict[str, str]) -> Iterable[List[str]]:
     init_db()
     # Export latest job unless a job_id is provided manually.
     job_id = form.get("job_id")
-    with sqlite3.connect(DB_PATH) as conn:
+    ws.checkpoint()
+    with sqlite3.connect(ws.private_path('linkedin_profiles.db')) as conn:
         if not job_id:
             row = conn.execute("SELECT id FROM linkedin_profile_jobs ORDER BY id DESC LIMIT 1").fetchone()
             if not row:

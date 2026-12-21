@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block head %}
+  <script defer src="{{ url_for('static', filename='directory.js') }}"></script>
+{% endblock %}
+{% block banner %}
+  <div class="panorama">
+    <div class="wrap">
+      <h1>Research Console</h1>
+      <div class="search-box" role="search" hidden>
+        {{ icon('search') }}
+        <input type="search" id="module-search" aria-label="Search modules" placeholder="Search modules by name or topic" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
+        <kbd aria-hidden="true">/</kbd>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+{% block content %}
+{% set groups = directory(registry, can_run) %}
+{% set filters = [('all', 'All modules', groups|map(attribute=2)|map('length')|sum)] %}
+{% for key, title, entries in groups %}
+  {% set _ = filters.append((key, title, entries|length)) %}
+{% endfor %}
+<div class="directory-controls" hidden>
+  <select class="category-picker" aria-label="Filter modules">
+    {% for key, label, count in filters %}
+      <option value="{{ key }}">{{ label }} ({{ count }})</option>
+    {% endfor %}
+  </select>
+  <div role="group" aria-label="Filter modules" class="filters">
+    {% for key, label, count in filters %}
+      <button type="button" data-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">
+        {{ label }} <span>{{ count }}</span>
+      </button>
+    {% endfor %}
+  </div>
+  <div role="group" aria-label="Display" class="layout-switch">
+    {% for mode in ['grid', 'list'] %}
+      <button type="button" data-view="{{ mode }}" aria-label="{{ mode|capitalize }} view" title="{{ mode|capitalize }} view" aria-pressed="{{ 'true' if mode == 'grid' else 'false' }}">{{ icon(mode) }}</button>
+    {% endfor %}
+  </div>
+</div>
+<p class="sr-only">Select a research module from the list below</p>
+<p role="status" class="sr-only" id="match-count"></p>
+<div class="module-columns" role="region" aria-label="Available query modules">
+  {% for group, label, entries in groups %}
+    <section class="module-group" data-group="{{ group }}">
+      <h2>{{ label }}</h2>
+      <div class="module-list">
+        {% for key, glyph, name, description in entries %}
+          {% set meta = registry[key].META %}
+          {% set source = meta.get('source_type', 'official_api')|replace('_',' ') %}
+          <a class="module-button" href="{{ url_for('query_page', qkey=key) }}" data-keywords="{{ meta.name }} {{ meta.description }} {{ source }}">
+            <span class="tile-icon" data-icon="{{ glyph }}">{{ icon(glyph) }}</span>
+            <span class="module-copy">
+              <strong>{{ name }}</strong>
+              <span class="description">{{ description }}</span>
+              <span class="sr-only">Source: {{ source }}</span>
+            </span>
+            {{ icon('arrow') }}
+          </a>
+        {% endfor %}
+      </div>
+    </section>
+  {% else %}
+    <p class="err" role="alert">No research modules are available.</p>
+  {% endfor %}
+</div>
+<div class="empty-state" hidden>
+  {{ icon('search') }}
+  <h2>No matching modules</h2>
+  <button type="button" class="secondary" id="reset-directory">Clear search and filters</button>
+</div>
+<section class="surface research-note">
+  <div>
+    <h2>Working with public sources</h2>
+    <p class="note">Search results and automated flags are leads for review. Check the original context and <a href="{{ url_for('evidence_checklist') }}">preserve supporting evidence</a> before drawing conclusions. Use only sources you’re authorized to access.</p>
+  </div>
+  {% if is_admin %}
+    <form method="post" action="{{ url_for('refresh') }}">
+      {{ csrf_field() }}
+      <button class="secondary" type="submit">{{ icon('history') }}Refresh Queries</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}
