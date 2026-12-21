@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from contextvars import copy_context
 import json
+
+import workspaces as ws
 import os
 import sqlite3
 import threading
@@ -12,7 +15,7 @@ from typing import Any, Callable
 
 
 BASE_DIR = Path(__file__).resolve().parent
-JOB_DB_PATH = Path(os.getenv("OSINT_JOB_DB_PATH", str(BASE_DIR / "data" / "job_queue.sqlite")))
+JOB_DB_PATH = Path(os.getenv("OSINT_JOB_DB_PATH", str(ws.DEFAULT_DATA / "job_queue.sqlite")))
 JobHandler = Callable[[dict[str, Any], Callable[[int, int, str], None]], dict[str, Any] | None]
 
 _handlers: dict[str, JobHandler] = {}
@@ -75,9 +78,14 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _queue_file():
+    return ws.private_path("job_queue.sqlite", JOB_DB_PATH)
+
+
 def _connect() -> sqlite3.Connection:
-    JOB_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(JOB_DB_PATH, timeout=30, factory=_ClosingConnection)
+    path = _queue_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30, factory=_ClosingConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=30000")
@@ -102,7 +110,7 @@ def _recover_stale_jobs(conn: sqlite3.Connection) -> None:
 
 
 def init_job_queue() -> None:
-    path_key = str(JOB_DB_PATH.resolve())
+    path_key = str(_queue_file().resolve())
     with _connect() as conn:
         conn.execute(
             """
@@ -131,6 +139,12 @@ def init_job_queue() -> None:
             )
             """
         )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS job_bindings (
+                job_id TEXT PRIMARY KEY, owner TEXT NOT NULL, role TEXT NOT NULL,
+                login TEXT NOT NULL, automation INTEGER NOT NULL
+            )
+        """)
         columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(jobs)")}
         if "available_at" not in columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN available_at TEXT NOT NULL DEFAULT ''")
@@ -180,6 +194,8 @@ def enqueue_job(
     available_at: str = "",
     start_worker_now: bool = True,
 ) -> str:
+    ws.checkpoint()
+    actor = scope.actor if (scope := ws.current.get()) else None
     init_job_queue()
     if handler_key not in _handlers:
         raise RuntimeError(f"Queue handler is not registered: {handler_key}")
@@ -206,6 +222,12 @@ def enqueue_job(
                 str(resource_key or "").strip(),
                 _canonical_utc_timestamp(available_at, allow_empty=True),
             ),
+        )
+        ws.checkpoint(force=False)
+        conn.execute(
+            "INSERT INTO job_bindings VALUES (?, ?, ?, ?, ?)",
+            (job_id, actor.user_id if actor else "", actor.role if actor else "",
+             actor.session_id if actor else "", int(not actor and bool(payload.get("automation_request")))),
         )
     if start_worker_now:
         start_worker()
@@ -326,6 +348,7 @@ def set_job_throttle(throttle_key: str, blocked_until: str, message: str) -> Non
 
 
 def update_job_progress(job_id: str, current: int, total: int, message: str = "") -> None:
+    ws.checkpoint()
     total = max(1, int(total))
     current = max(0, min(int(current), total))
     with _connect() as conn:
@@ -388,11 +411,32 @@ def _defer_job(job_id: str, retry: JobRetry) -> None:
             _set_job_throttle_in_connection(conn, retry.throttle_key, retry.retry_at, message, _now())
 
 
+def _verify_claim(job_id, scope):
+    from usermgr_client import trusted_session
+
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM job_bindings WHERE job_id=?", (job_id,)).fetchone()
+    if not row or row["automation"] or row["owner"] != scope.directory.name:
+        raise ws.AccessLost()
+    scope.actor = trusted_session({
+        "X-UserMgr-Id": row["owner"], "X-UserMgr-Role": row["role"],
+        "X-UserMgr-App": "osint", "X-UserMgr-Session": row["login"],
+    }, "osint")
+    scope.check()
+
+
 def run_pending_job_once() -> bool:
     job = _claim_next_job()
     if job is None:
         return False
     job_id = str(job["id"])
+    scope = ws.current.get()
+    if scope:
+        try:
+            _verify_claim(job_id, scope)
+        except ws.AccessLost:
+            _finish_job(job_id, "failed", error="Original authorization unavailable. Review before resubmitting.")
+            return True
     handler = _handlers.get(str(job["handler_key"]))
     if handler is None:
         _finish_job(job_id, "failed", error=f"Queue handler is unavailable: {job['handler_key']}")
@@ -407,7 +451,8 @@ def run_pending_job_once() -> bool:
                     (_now(), job_id, _worker_instance_id),
                 )
 
-    heartbeat_thread = threading.Thread(target=heartbeat, name=f"job-heartbeat-{job_id[:8]}", daemon=True)
+    context = copy_context()
+    heartbeat_thread = threading.Thread(target=lambda: context.run(heartbeat), name=f"job-heartbeat-{job_id[:8]}", daemon=True)
     heartbeat_thread.start()
     try:
         payload = json.loads(str(job["payload_json"]))
@@ -415,16 +460,23 @@ def run_pending_job_once() -> bool:
             payload,
             lambda current, total, message="": update_job_progress(job_id, current, total, message),
         )
+        ws.checkpoint()
         _finish_job(job_id, "completed", result=result or {})
     except JobRetry as exc:
-        _defer_job(job_id, exc)
+        try:
+            ws.checkpoint()
+            _defer_job(job_id, exc)
+        except ws.AccessLost:
+            _finish_job(job_id, "failed", error="Authorization expired before retry.")
+    except ws.AccessLost:
+        _finish_job(job_id, "failed", error="Authorization expired. Partial output retained for review.")
     except JobExecutionError as exc:
         _finish_job(job_id, "failed", result=exc.result, error=str(exc))
     except Exception:
-        _finish_job(job_id, "failed", error=traceback.format_exc())
+        _finish_job(job_id, "failed", error="Background task failed." if scope else traceback.format_exc())
     finally:
         heartbeat_stop.set()
-        heartbeat_thread.join(timeout=1.0)
+        heartbeat_thread.join(timeout=None if scope else 1.0)
     return True
 
 
@@ -438,6 +490,8 @@ def _worker_loop() -> None:
 
 def start_worker() -> None:
     global _worker_thread
+    if ws.current.get() or os.environ.get("OSINT_ACCESS_MODE") == "usermgr":
+        return  # Protected queues have a separate, single service.
     init_job_queue()
     with _worker_lock:
         if _worker_thread is not None and _worker_thread.is_alive():
@@ -478,7 +532,11 @@ def list_jobs(limit: int = 250) -> list[dict[str, Any]]:
 def get_job(job_id: str) -> dict[str, Any] | None:
     init_job_queue()
     with _connect() as conn:
-        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row = conn.execute("""
+            SELECT jobs.*, COALESCE(job_bindings.automation, 0) AS automation
+            FROM jobs LEFT JOIN job_bindings ON job_bindings.job_id=jobs.id
+            WHERE jobs.id=?
+        """, (job_id,)).fetchone()
     if row is None:
         return None
     item = dict(row)

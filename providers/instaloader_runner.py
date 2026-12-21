@@ -4,6 +4,9 @@ import json
 import os
 import pathlib
 import subprocess
+import re
+
+import workspaces as ws
 from typing import Any, Iterator
 
 
@@ -30,11 +33,30 @@ def run_instaloader_profile(profile: str, output_dir: str, comments: bool, max_p
         cmd += ["--count", str(max_posts)]
 
     session_dir = os.getenv("INSTALOADER_SESSION_DIR")
+    if ws.current.get():
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}", profile):
+            raise ValueError("Use a public profile name or shortcode.")
+        session_dir = str(ws.private_path("private_sessions"))
+        ws.private_path("private_sessions/instagram.session")
     if session_dir:
         cmd += ["--sessionfile", str(pathlib.Path(session_dir) / "instagram.session")]
 
     cmd.append(profile)
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if not ws.current.get():
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    ws.checkpoint()
+    with subprocess.Popen(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        try:
+            while True:
+                try:
+                    output, errors = process.communicate(timeout=2)
+                    ws.checkpoint()
+                    return subprocess.CompletedProcess(cmd, process.returncode, output, errors)
+                except subprocess.TimeoutExpired:
+                    ws.checkpoint()
+        finally:
+            if process.poll() is None:
+                process.kill()
 
 
 def iter_instaloader_json(output_dir: str) -> Iterator[dict[str, Any]]:

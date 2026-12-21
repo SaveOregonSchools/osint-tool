@@ -565,7 +565,7 @@ def _render_dashboard_group(target: str, rows: list[dict[str, Any]]) -> str:
     detail_body: list[str] = []
     for row in rows:
         url = str(row.get("finding_url") or "")
-        url_html = f'<a href="{h(url)}" target="_blank" rel="noreferrer">{h(row.get("host") or url)}</a>' if url else h(row.get("host") or "")
+        url_html = f'<a href="{h(url)}" target="_blank" rel="noreferrer">{h(row.get("host") or url)}</a>' if url.lower().startswith(("https://", "http://")) else h(row.get("host") or url)
         detail_body.append(
             f'<tr data-category="{h(row.get("category") or "")}"><td>{h(row.get("category") or "")}</td>'
             f'<td>{h(row.get("finding_name") or "")}</td><td>{url_html}</td><td>{h(row.get("basis") or "")}</td>'

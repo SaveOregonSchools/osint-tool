@@ -9,6 +9,12 @@ import app
 import osint_common
 
 
+def csrf(client):
+    client.get("/")
+    with client.session_transaction() as state:
+        return state["csrf"]
+
+
 class AppSmokeTests(unittest.TestCase):
     def setUp(self):
         app.REGISTRY = {}
@@ -106,12 +112,12 @@ class AppSmokeTests(unittest.TestCase):
             with app.app.test_client() as client:
                 response = client.post(
                     "/run",
-                    data={"qkey": "web_page_inspector", "data_access_mode": "official", "urls": "https://example.org/"},
+                    data={"csrf": csrf(client), "qkey": "web_page_inspector", "data_access_mode": "official", "urls": "https://example.org/"},
                 )
 
         self.assertEqual(response.status_code, 200)
         body = response.get_data(as_text=True)
-        self.assertIn('window.history.replaceState(null, document.title, "/query/web_page_inspector")', body)
+        self.assertIn('data-query-url="/query/web_page_inspector"', body)
 
     def test_validation_error_is_friendly_without_traceback(self):
         class InvalidQuery:
@@ -140,7 +146,7 @@ class AppSmokeTests(unittest.TestCase):
             with app.app.test_client() as client:
                 response = client.post(
                     "/run",
-                    data={"qkey": "social_media_archive", "data_access_mode": "official"},
+                    data={"csrf": csrf(client), "qkey": "social_media_archive", "data_access_mode": "official"},
                 )
 
         body = response.get_data(as_text=True)
@@ -223,7 +229,7 @@ class AppSmokeTests(unittest.TestCase):
                 "reauthentication_required": True,
                 "reauthentication_profile_filename": "social-auth-reauth.tar.gz",
                 "reauthentication_command": "docker run create-login-profile --profile old --filename new",
-                "ssh_tunnel_command": "ssh -N -L 9223:127.0.0.1:9223 user@brad",
+                "ssh_tunnel_command": "ssh -N -L 9223:127.0.0.1:9223 user@archive.example.test",
             },
         }
         app.app.config.update(TESTING=True)
@@ -256,7 +262,7 @@ class AppSmokeTests(unittest.TestCase):
         disabled_body = disabled.get_data(as_text=True)
         remembered_body = remembered.get_data(as_text=True)
         self.assertIn("Auto-refresh is off.", disabled_body)
-        self.assertNotIn("window.location.reload", disabled_body)
+        self.assertNotIn("data-refresh-ms=", disabled_body)
         self.assertIn('value="0"', remembered_body)
 
     def test_jobs_page_refresh_interval_is_clamped_to_one_hour(self):
@@ -270,7 +276,7 @@ class AppSmokeTests(unittest.TestCase):
 
         body = response.get_data(as_text=True)
         self.assertIn('value="3600"', body)
-        self.assertIn("window.location.reload(); }, 3600000", body)
+        self.assertIn('data-refresh-ms="3600000"', body)
 
     def test_completed_job_result_download_serves_wacz_from_module_data(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -368,7 +374,7 @@ class AppSmokeTests(unittest.TestCase):
 
     def test_automation_content_endpoint_adds_protected_media_urls(self):
         app.app.config.update(TESTING=True)
-        data_dir = Path(app.__file__).resolve().parent / "data"
+        data_dir = app.DATA_ROOT
         data_dir.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=data_dir) as tmp:
             content_dir = Path(tmp) / "content"
@@ -383,6 +389,7 @@ class AppSmokeTests(unittest.TestCase):
             fake_job = {
                 "module_key": "social_media_archive",
                 "status": "completed",
+                "automation": True,
                 "result": {"content_path": str(content_path)},
             }
             with patch.dict(app.os.environ, {"OSINT_AUTOMATION_API_TOKEN": "test-token"}), patch.object(

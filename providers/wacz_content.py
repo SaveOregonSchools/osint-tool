@@ -4,6 +4,8 @@ import csv
 import gzip
 import hashlib
 import json
+
+import workspaces as ws
 import mimetypes
 import re
 import zipfile
@@ -231,9 +233,11 @@ def inspect_x_wacz(wacz_path: Path, *, now_epoch: int | None = None) -> XCapture
             if name.startswith("archive/") and (name.endswith(".warc") or name.endswith(".warc.gz"))
         ]
         for warc_name in warc_names:
+            ws.checkpoint(force=False)
             with archive.open(warc_name) as raw_warc:
                 stream: BinaryIO = gzip.GzipFile(fileobj=raw_warc) if warc_name.endswith(".gz") else raw_warc
                 for headers, block in _warc_records(stream):
+                    ws.checkpoint(force=False)
                     record_type = headers.get("warc-type", "").casefold()
                     target = headers.get("warc-target-uri", "")
                     if record_type == "request" and _is_x_request(target):
@@ -669,6 +673,7 @@ def extract_wacz_content(
             if name.startswith("archive/") and (name.endswith(".warc") or name.endswith(".warc.gz"))
         ]
         for warc_name in warc_names:
+            ws.checkpoint(force=False)
             with archive.open(warc_name) as raw_warc:
                 stream: BinaryIO
                 if warc_name.endswith(".gz"):
@@ -676,6 +681,7 @@ def extract_wacz_content(
                 else:
                     stream = raw_warc
                 for headers, block in _warc_records(stream):
+                    ws.checkpoint(force=False)
                     target = headers.get("warc-target-uri", "")
                     record_type = headers.get("warc-type", "").casefold()
                     text_url = _text_target_url(target)
@@ -720,9 +726,11 @@ def extract_wacz_content(
         media_by_digest: dict[str, dict[str, Any]] = {}
         total_media_bytes = 0
         for warc_name in warc_names:
+            ws.checkpoint(force=False)
             with archive.open(warc_name) as raw_warc:
                 stream = gzip.GzipFile(fileobj=raw_warc) if warc_name.endswith(".gz") else raw_warc
                 for headers, block in _warc_records(stream):
+                    ws.checkpoint(force=False)
                     target = headers.get("warc-target-uri", "")
                     if headers.get("warc-type", "").casefold() != "response" or not target.startswith(
                         ("http://", "https://")

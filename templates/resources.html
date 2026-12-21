@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+  {{ heading('folder', 'Resources') }}
+  <p class="query-intro">Use these tools to cross-check a lead and preserve the context of a public source.</p>
+  <div class="resource-grid">
+    <section class="surface" id="evidence-checklist" tabindex="-1">
+      <h2 class="page-heading">{{ icon('review') }}Evidence Checklist</h2>
+      <p class="note">Use the console for triage. Preserve the source before drawing conclusions.</p>
+      <ol>
+        <li>Save the raw API response and its matching CSV or JSONL row.</li>
+        <li>Open the canonical URL and record it with the date and time.</li>
+        <li>Where permitted, capture a screenshot with the address bar and timestamp visible.</li>
+        <li>For public pages, check the Wayback Machine or another web archive. Keep private links out of public archives.</li>
+        <li>Preserve the profile details, surrounding thread, comments, dates and media that give the item context.</li>
+        <li>Use labels such as <code>candidate_intervention_review</code>, <code>lobbying_review</code> and <code>needs_manual_review</code> to track leads. A flag does not establish a legal violation.</li>
+      </ol>
+    </section>
+    <section class="surface">
+      <h2 class="page-heading">{{ icon('link') }}Tool Registry</h2>
+      <p class="note">These links open external research tools in a new tab.</p>
+      {% for name, site in [
+        ('Bellingcat Online Investigation Toolkit', 'https://bellingcat.gitbook.io/toolkit'),
+        ('Google Ads Transparency Center', 'https://adstransparency.google.com/'),
+        ('Meta Ad Library', 'https://transparency.meta.com/researchtools/ad-library/'),
+        ('Wayback Machine', 'https://archive.org/web/'),
+        ('Common Crawl', 'https://commoncrawl.org/'),
+        ('GDELT', 'https://www.gdeltproject.org/')
+      ] %}
+        <a class="resource-link" href="{{ site }}" target="_blank" rel="noreferrer">{{ name }}{{ icon('arrow') }}</a>
+      {% endfor %}
+    </section>
+  </div>
+{% endblock %}

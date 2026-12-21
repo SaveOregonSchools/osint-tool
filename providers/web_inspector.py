@@ -5,7 +5,6 @@ import json
 import os
 import re
 import socket
-import time
 from collections import Counter
 from dataclasses import dataclass, field
 from http.cookies import SimpleCookie
@@ -15,6 +14,8 @@ from typing import Any, Iterable
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
+from common import ResearchSession
+import workspaces as ws
 
 from common import HTTP_TIMEOUT, USER_AGENT
 
@@ -422,7 +423,7 @@ def _wordpress_component_findings(urls: Iterable[str], page_url: str, *, rendere
 
 class WebInspector:
     def __init__(self, *, session: requests.Session | None = None, timeout: float = HTTP_TIMEOUT) -> None:
-        self.session = session or requests.Session()
+        self.session = session or ResearchSession()
         self.session.headers.update({"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"})
         self.timeout = min(max(float(timeout), 1.0), 60.0)
 
@@ -589,6 +590,11 @@ def rendered_findings(target: str, *, observe_seconds: float = 3.0, max_requests
     host_decisions: dict[str, str | None] = {}
 
     def route_request(route: Any) -> None:
+        try:
+            ws.checkpoint(force=False)
+        except ws.AccessLost:
+            route.abort("blockedbyclient")
+            return
         request = route.request
         request_url = request.url
         parsed = urlsplit(request_url)
@@ -596,6 +602,9 @@ def rendered_findings(target: str, *, observe_seconds: float = 3.0, max_requests
             route.continue_()
             return
         hostname = parsed.hostname or ""
+        if parsed.port not in {None, 80, 443}:
+            route.abort("blockedbyclient")
+            return
         if hostname not in host_decisions:
             try:
                 validate_public_url(request_url)
@@ -694,7 +703,9 @@ def rendered_findings(target: str, *, observe_seconds: float = 3.0, max_requests
         try:
             page.goto(target, wait_until="domcontentloaded", timeout=min(int(HTTP_TIMEOUT * 1000), 60_000))
             if observe_seconds:
-                time.sleep(observe_seconds)
+                ws.checkpoint()
+                ws.wait(observe_seconds)
+                ws.checkpoint()
             try:
                 rendered_html = page.content()
                 parser = PageParser(page.url)

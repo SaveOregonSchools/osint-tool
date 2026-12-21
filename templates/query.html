@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% set module = registry[qkey] %}
+{% set meta = module.META %}
+{% set source = meta.get("source_type", "official_api") %}
+{% set form = form or {} %}
+{% block title %}{{ meta.name }} · Social OSINT Query Console{% endblock %}
+{% block head %}
+  <script defer src="{{ url_for('static', filename='query.js') }}"></script>
+{% endblock %}
+{% block content %}
+<div class="query-title">
+  {{ heading(glyph, meta.name) }}
+  <div class="toolbar">
+    <form method="post" action="{{ url_for('select') }}" class="switch-query" autocomplete="off">
+      {{ csrf_field() }}
+      <label for="qkey">Switch module</label>
+      <span class="sr-only" id="switch-hint">Changing the selection opens the new module.</span>
+      <select name="qkey" id="qkey" aria-describedby="switch-hint">
+        {% for key, mod in query_options if can_run(key) %}
+          <option value="{{ key }}"{% if key == qkey %} selected{% endif %}>{{ mod.META.name }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit">Go</button></noscript>
+    </form>
+    <button hidden class="secondary" type="button" id="module-help-button" aria-haspopup="dialog" aria-controls="module-help-dialog">
+      {{ icon('help') }}Help
+    </button>
+  </div>
+</div>
+<p class="query-intro">{{ meta.description }}</p>
+<dialog class="help-dialog" id="module-help-dialog" aria-labelledby="module-help-title">
+  <div class="help-dialog-shell">
+    <header class="help-dialog-header">
+      <div>
+        <div class="eyebrow">Module guide</div>
+        <h2 id="module-help-title">{{ meta.name }}</h2>
+      </div>
+      <form method="dialog"><button class="secondary help-close" aria-label="Close module help">Close</button></form>
+    </header>
+    <div class="help-dialog-body">
+      <p class="help-summary">{{ meta.description }}</p>
+      <section class="help-section">
+        <h3>Working with this module</h3>
+        <ul>
+          {% if qkey == 'social_media_archive' %}
+            <li>Use a separate, authorized browser profile. Enter only the targets you intend to collect.</li>
+            <li>Plan the batches first. Check the dates and URLs before you choose Run Archiving.</li>
+            <li>Follow progress on the <a href="{{ url_for('jobs_page') }}">Jobs page</a> and download each completed archive for review.</li>
+          {% else %}
+            <li>Confirm the source and data access mode match your authorization.</li>
+            <li>Choose {{ run_button_label }} to check the results before exporting. A preview can contact the provider and use your API quota.</li>
+            {% if not hide_csv_export %}
+              <li>Exports rerun the query using the current form settings. Reattach any upload and reenter request-only credentials if needed.</li>
+              <li>The preview limit and search within results only affect what’s shown on this page.</li>
+            {% endif %}
+          {% endif %}
+          <li>Record the original context using the <a href="{{ url_for('evidence_checklist') }}">evidence checklist</a>.</li>
+        </ul>
+      </section>
+      {% if meta.limitations %}
+      <section class="help-section help-caution">
+        <h3>Source limitations</h3>
+        <ul>{% for note in meta.limitations %}<li>{{ note }}</li>{% endfor %}</ul>
+      </section>
+      {% endif %}
+    </div>
+  </div>
+</dialog>
+
+<form method="post" action="{{ url_for('run') }}" enctype="multipart/form-data" id="filters" class="surface query-form" autocomplete="off" spellcheck="false" data-module="{{ qkey }}"{% if normalize_query_url %} data-query-url="{{ query_page_url }}"{% endif %}>
+  {{ csrf_field() }}
+  <input type="hidden" name="qkey" value="{{ qkey }}">
+  <div class="fields">
+    <div class="row scope">
+      <label for="data-access">Data access mode
+        <select name="data_access_mode" id="data-access">
+          {% for value, label in data_access_modes if is_admin or value == 'official' %}
+            <option value="{{ value }}"{% if form.get("data_access_mode", "official") == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="hint">
+        <span class="status-pill">{{ source|replace('_',' ')|capitalize|replace('api', 'API') }}</span>
+        {% if meta.coverage %}{{ meta.coverage }}{% endif %}
+        {% if meta.limitations %}
+        <details class="source-limits">
+          <summary>Source limitations</summary>
+          <ul>{% for note in meta.limitations %}<li>{{ note }}</li>{% endfor %}</ul>
+        </details>
+        {% endif %}
+      </div>
+    </div>
+    {{ module.render_fields(form) | safe }}
+  </div>
+  <div class="toolbar actions">
+    {% if not hide_preview_limit %}
+      <label class="limit">Preview row limit
+        <input type="number" name="_limit" value="{{ form.get('_limit', '500') }}" min="1">
+      </label>
+    {% endif %}
+    <button type="submit">{{ icon('play') }}{{ run_button_label }}</button>
+    {% if not hide_csv_export %}
+      <button type="submit" class="secondary" formaction="{{ url_for('export') }}">{{ icon('download') }}Export CSV (full result)</button>
+      <button type="submit" class="secondary" formaction="{{ url_for('export_jsonl') }}">Export JSONL</button>
+      <button type="submit" class="secondary" formaction="{{ url_for('raw_json_export') }}">Save Raw JSON</button>
+      <button type="submit" class="secondary" formaction="{{ url_for('archive_urls') }}">Archive URLs</button>
+    {% endif %}
+    <a class="clear" href="{{ url_for('query_page', qkey=qkey) }}">Reset filters</a>
+  </div>
+  {% if not hide_csv_export %}
+    <p class="hint">Exports rerun the query with the current settings. Preview limits and table filters do not affect exports.</p>
+  {% endif %}
+  <div class="running-msg" role="status" hidden>Running query… Results will appear below.</div>
+</form>
+
+{% if error %}
+  <div class="err" id="query-error" role="alert" tabindex="-1"><b>Please correct the following:</b>
+{{ error }}
+<a href="#filters">Back to filters</a></div>
+{% elif headers and rows is not none %}
+  <section class="results" aria-labelledby="result-title" tabindex="-1" data-submitted>
+    <div class="toolbar preview-summary">
+      <h2 id="result-title">Query results</h2>
+      {% if not custom_results_html %}<span>Preview contains <b>{{ rows|length }}</b> {{ 'row' if rows|length == 1 else 'rows' }}</span>{% endif %}
+      <a href="#filters" class="clear">Back to filters</a>
+    </div>
+    {% if custom_results_html %}
+      {{ filter_rows("detail-table", "Filter details") }}
+      {{ custom_results_html | safe }}
+    {% else %}
+      {% if result_actions and not protected %}{{ result_actions | safe }}{% endif %}
+      {% if rows %}
+        {{ filter_rows("preview-table", "Filter preview") }}
+        <div class="result-grid" tabindex="0" role="region" aria-label="Query results">
+          <table id="preview-table">
+            <thead><tr>{% for h in headers %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+            <tbody>
+              {% for row in rows %}
+                <tr>{% for value in row %}<td>{% if value is not none %}{{ value }}{% endif %}</td>{% endfor %}</tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="note">No matching records. Try a broader search or reset the filters.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}

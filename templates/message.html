@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+  {{ heading('review', title) }}
+  {% if title == 'Action unavailable' %}
+    <p role="alert" class="err">{{ message }}</p>
+  {% else %}
+    <p role="status" class="notice">{{ message }}</p>
+  {% endif %}
+  {% if qkey %}<a href="{{ url_for('query_page', qkey=qkey) }}">Back to module</a>{% endif %}
+{% endblock %}

@@ -30,6 +30,15 @@ Facebook and Instagram do not expose an equivalent date-bounded feed URL. The
 module reports the oldest and newest structured Facebook posts it observed, but
 does not treat that range as proof that Facebook returned the complete history.
 
+## Installation boundaries
+
+The following profile commands and the Bearer API are for standalone use.
+A protected deployment uses a dedicated worker, private per-owner profiles,
+a fixed Browsertrix release and session rechecks. It does not accept a Bearer
+token or expose profile setup commands to browser users. Operators must use
+the maintenance gate for offline profile work.
+See [permissions and operations](docs/access.md).
+
 ## Prerequisites
 
 1. Install and start Docker Engine on Linux or Docker Desktop on Windows.
@@ -63,14 +72,14 @@ data/social_media_archive/profiles/
 
 This directory is ignored by Git.
 
-On a remote Linux server such as `brad`, leave those ports bound to loopback and
+On a remote Linux server in standalone mode, leave those ports bound to loopback and
 tunnel them to the workstation before opening the Browsertrix interface:
 
 ```bash
 ssh -N \
   -L 9223:127.0.0.1:9223 \
   -L 6080:127.0.0.1:6080 \
-  <user>@brad
+  <user>@archive.example.test
 ```
 
 Do not expose ports 6080 or 9223 publicly. They provide interactive access to
@@ -244,10 +253,14 @@ Git. Jobs are run serially so multiple Browsertrix containers do not compete for
 the authenticated browser profile or workstation resources. You may leave the
 archive module, submit more work, or use other pages while the queue runs.
 
-## n8n Profile Review API
+## Standalone n8n profile review API
 
 Set a long random `OSINT_AUTOMATION_API_TOKEN` in the environment used to start
 the app. n8n must send it as `Authorization: Bearer <token>`.
+
+The token can read only jobs submitted by the automation API. Historical
+interactive jobs and unclassified records stay outside that API. Restrict
+automation to the installed Browsertrix release.
 
 Submit one profile review with:
 

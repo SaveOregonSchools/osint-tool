@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urlparse
 
-from flask import has_request_context, url_for
+from flask import has_request_context, session, url_for
+
+import workspaces as ws
 
 from common import get_form_bool, h, parse_int
 from job_queue import JobExecutionError, JobRetry, enqueue_job, register_job_handler, set_job_throttle
@@ -91,7 +93,7 @@ HIDE_CSV_EXPORT = True
 DISABLE_ROW_LIMIT = True
 
 BASE_DIR = Path(__file__).resolve().parents[1]
-MODULE_DATA_DIR = BASE_DIR / "data" / "social_media_archive"
+MODULE_DATA_DIR = ws.DEFAULT_DATA / "social_media_archive"
 PROFILES_DIR = MODULE_DATA_DIR / "profiles"
 X_RATE_LIMIT_MAX_RETRIES = 3
 X_RATE_LIMIT_FALLBACK_SECONDS = 15 * 60
@@ -99,6 +101,14 @@ X_RATE_LIMIT_GRACE_SECONDS = 15
 X_RATE_LIMIT_MAX_HEADER_WAIT_SECONDS = 60 * 60
 X_RATE_LIMIT_MAX_HEADER_AGE_SECONDS = 24 * 60 * 60
 BROWSERTRIX_RESOURCE_KEY = "social-media-archive:browsertrix"
+
+
+def _module_directory():
+    return ws.private_path("social_media_archive", MODULE_DATA_DIR)
+
+
+def _profiles():
+    return ws.private_path("social_media_archive/profiles", PROFILES_DIR)
 
 
 def _route_url(endpoint: str, fallback: str) -> str:
@@ -136,11 +146,19 @@ def _profile_filename(form: dict[str, Any]) -> str:
 
 
 def _profile_path(form: dict[str, Any]) -> Path:
-    return PROFILES_DIR / _profile_filename(form)
+    filename = _profile_filename(form)
+    if ws.current.get():
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}\.tar\.gz", filename):
+            raise ValueError("Use a simple browser profile filename.")
+        return ws.private_path("social_media_archive/profiles/" + filename)
+    return _profiles() / filename
 
 
 def _image(form: dict[str, Any]) -> str:
-    return validate_image_name(str(form.get("browsertrix_image") or DEFAULT_IMAGE))
+    image = validate_image_name(str(form.get("browsertrix_image") or DEFAULT_IMAGE))
+    if ws.current.get() and image != DEFAULT_IMAGE:
+        raise ValueError("Only the operator-installed Browsertrix release is available.")
+    return image
 
 
 def render_fields(form: dict[str, Any]) -> str:
@@ -170,12 +188,12 @@ def render_fields(form: dict[str, Any]) -> str:
     except ValueError:
         command_profile_filename = "social-auth.tar.gz"
     profile_command = build_interactive_profile_command(
-        profiles_dir=PROFILES_DIR,
+        profiles_dir=_profiles(),
         image=command_image,
         output_filename=command_profile_filename,
     )
     ssh_tunnel = "ssh -N -L 9223:127.0.0.1:9223 -L 6080:127.0.0.1:6080 <user>@<server>"
-    return f"""
+    instructions = f"""
     <div class="notice">
       <b>Before the first archive:</b> create a dedicated Browsertrix profile, sign into only the accounts
       authorized for this research, and save it as <code>data/social_media_archive/profiles/{h(profile_filename)}</code>.
@@ -192,6 +210,19 @@ def render_fields(form: dict[str, Any]) -> str:
       </details>
     </div>
 
+    """
+    profile_hint = 'Stored under <code>data/social_media_archive/profiles/</code>.'
+    tuning_hint = 'Set them in <code>.env</code> and restart the application after changing them.'
+    image_field = ""
+    if ws.current.get():
+        instructions = ('<div class="notice">Use a dedicated profile in your private workspace. '
+                        'Ask the operator to install or refresh it. Never submit passwords here.</div>')
+        image = DEFAULT_IMAGE
+        profile_hint = 'This name refers only to your private workspace.'
+        tuning_hint = 'The server operator manages these settings.'
+        image_field = "readonly"
+    return f"""
+    {instructions}
     <div class="grid">
       <div class="row">
         <label>Operation</label>
@@ -201,7 +232,7 @@ def render_fields(form: dict[str, Any]) -> str:
       <div class="row">
         <label>Authenticated profile filename</label>
         <input type="text" name="profile_filename" value="{h(profile_filename)}">
-        <div class="subtle">Stored under <code>data/social_media_archive/profiles/</code>. X preflight loads it read-only and atomically promotes a refreshed copy only after authentication is verified.</div>
+        <div class="subtle">{profile_hint} X preflight loads it read-only and atomically promotes a refreshed copy only after authentication is verified.</div>
       </div>
       <div class="row">
         <label>Expected logged-in X account (optional)</label>
@@ -247,12 +278,12 @@ def render_fields(form: dict[str, Any]) -> str:
       </div>
       <div class="row">
         <label>Browsertrix container image</label>
-        <input type="text" name="browsertrix_image" value="{h(image)}">
+        <input type="text" name="browsertrix_image" {image_field} value="{h(image)}">
         <div class="subtle">For repeatable evidence collection, replace <code>latest</code> with a tested release tag.</div>
       </div>
       <div class="row" style="grid-column:1/-1;">
         <label>X crawler tuning</label>
-        <div class="subtle">{x_crawl_settings_summary} The retry and interrupt controls apply to Browsertrix 1.14 or newer; the post-load delay also applies to the 1.13.2 compatibility path. Set them in <code>.env</code> and restart the application after changing them. Their effective values are saved with each queued job.</div>
+        <div class="subtle">{x_crawl_settings_summary} The retry and interrupt controls apply to Browsertrix 1.14 or newer. The post-load delay also applies to the 1.13.2 compatibility path. {tuning_hint} Their effective values are saved with each queued job.</div>
       </div>
 
       <div class="row"><label>Behavior time per page (seconds)</label><input type="number" name="behavior_timeout_seconds" min="30" max="7200" value="{h(form.get('behavior_timeout_seconds', '900'))}"></div>
@@ -372,7 +403,8 @@ def _persist_attempt_manifest(run_dir: Path, result: dict[str, Any]) -> None:
 
 def run(form: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
     batches = build_plan(form)
-    PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+    ws.checkpoint()
+    _profiles().mkdir(parents=True, exist_ok=True)
     profile_path = _profile_path(form)
     operation = str(form.get("operation") or "plan")
     if operation == "plan":
@@ -428,6 +460,9 @@ def run_queued_job(
     profile_filename = str(payload.get("profile_filename") or "")
     if Path(profile_filename).name != profile_filename or not profile_filename.casefold().endswith(".tar.gz"):
         raise JobExecutionError("Queued job contains an invalid browser profile filename.")
+    if ws.current.get():
+        _image({"browsertrix_image": settings.image})
+        ws.private_path("social_media_archive/runs")
     retry_count = max(0, int(payload.get("rate_limit_retry_count") or 0))
     base_run_id = slugify(str(payload.get("run_id") or "archive-job"), 120)
     if retry_count == 0:
@@ -445,8 +480,8 @@ def run_queued_job(
     run_dir, results = execute_archive_plan(
         batches=[batch],
         settings=settings,
-        module_data_dir=MODULE_DATA_DIR,
-        profile_path=PROFILES_DIR / profile_filename,
+        module_data_dir=_module_directory(),
+        profile_path=_profile_path({"profile_filename": profile_filename}),
         run_id=run_id,
     )
     result = asdict(results[0])
@@ -460,7 +495,7 @@ def run_queued_job(
     if wacz_value:
         wacz_path = Path(wacz_value)
         if not wacz_path.is_absolute():
-            wacz_path = MODULE_DATA_DIR / wacz_path
+            wacz_path = _module_directory() / wacz_path
         if wacz_path.is_file() and result.get("validation_status") != "package_invalid":
             update_progress(1, 2, "Extracting structured posts and attached images")
             expected_handle_match = re.search(r"(?:^|\s)from:([A-Za-z0-9_]{1,15})(?:\s|$)", batch.query_text, re.I)
@@ -481,6 +516,8 @@ def run_queued_job(
                         validation_status=str(result.get("validation_status") or ""),
                     )
                 )
+            except ws.AccessLost:
+                raise
             except Exception as exc:
                 result["content_error"] = f"The WACZ completed, but structured content packaging failed: {exc}"
                 _persist_attempt_manifest(run_dir, result)
@@ -633,6 +670,8 @@ def enqueue_profile_review(request_data: dict[str, Any]) -> dict[str, Any]:
         validate_x_image(settings.image)
 
     batch = batches[0]
+    if settings.image != DEFAULT_IMAGE:
+        raise ValueError("Automation uses the installed Browsertrix release.")
     submission_id = "profile-review-" + uuid.uuid4().hex[:12]
     run_id = slugify(f"{submission_id}-{batch.collection}", 120)
     job_id = enqueue_job(
@@ -710,6 +749,8 @@ def render_results(form: dict[str, Any], headers: list[str], rows: list[list[Any
     planned = len(rows) - completed - failed - queued
     summary = f"{queued} queued, {completed} completed, {failed} failed, {planned} planned"
     profile_path = _profile_path(form)
+    if ws.current.get():
+        profile_path = profile_path.name
     operation = str(form.get("operation") or "plan")
     error_index = headers.index("error")
     can_run_archive = bool(rows) and operation == "plan" and all(
@@ -718,8 +759,10 @@ def render_results(form: dict[str, Any], headers: list[str], rows: list[list[Any
     archive_action = ""
     if can_run_archive:
         run_url = _route_url("run", "/run")
+        csrf = session.get("csrf", "") if has_request_context() else ""
         archive_action = f"""
-        <form method="post" action="{h(run_url)}" onsubmit="return showRunningMessage(event, this);" style="margin:12px 0 14px;">
+        <form method="post" action="{h(run_url)}" style="margin:12px 0 14px;">
+          <input type="hidden" name="csrf" value="{h(csrf)}">
           {_archive_submit_fields(form)}
           <button class="success" type="submit">Run Archiving</button>
         </form>
@@ -743,21 +786,12 @@ def render_results(form: dict[str, Any], headers: list[str], rows: list[list[Any
             f"<td class=\"wrap\">{html.escape(error)}</td>"
             "</tr>"
         )
-    auto_scroll = ""
-    if operation == "plan":
-        auto_scroll = """
-        <script>
-          window.addEventListener("load", function () {
-            document.getElementById("archive-plan-results").scrollIntoView({ behavior: "smooth", block: "start" });
-          });
-        </script>
-        """
     jobs_url = _route_url("jobs_page", "/jobs")
     return f"""
-    <div id="archive-plan-results">
+    <div id="archive-plan-results" {"data-scroll-plan" if operation == "plan" else ""}>
     <div class="notice">
       <b>Archive result:</b> {h(summary)}.<br>
-      <span class="subtle">You may leave this page while queued jobs run. Follow progress and open output folders on the <a href="{h(jobs_url)}"><b>Jobs page</b></a>. Authenticated profile: <code>{h(profile_path)}</code>.</span>
+      <span class="subtle">You may leave this page while queued jobs run. Follow progress and download completed archives on the <a href="{h(jobs_url)}"><b>Jobs page</b></a>. Authenticated profile: <code>{h(profile_path)}</code>.</span>
     </div>
     {archive_action}
     <div class="results"><table>
@@ -765,7 +799,6 @@ def render_results(form: dict[str, Any], headers: list[str], rows: list[list[Any
       <tbody>{''.join(table_rows)}</tbody>
     </table></div>
     </div>
-    {auto_scroll}
     """
 
 

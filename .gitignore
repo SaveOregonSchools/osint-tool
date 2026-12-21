@@ -35,3 +35,12 @@ private_sessions/
 
 # Local app data, scraped output, browser sessions, screenshots, databases
 data/
+
+# Operator-only migrations, deployment rehearsal and recovery materials
+.local/
+*.wacz
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+workspaces/

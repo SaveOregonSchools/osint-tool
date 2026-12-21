@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+
+import workspaces as ws
 from typing import Any, Iterator
 
 
@@ -71,6 +73,7 @@ def creative_url(advertiser_id: str, ad_id: str, fallback: str = "") -> str:
     return ""
 
 
+
 class GooglePoliticalAdsClient:
     def __init__(self, project: str | None = None):
         self.project = (project or os.getenv("GOOGLE_CLOUD_PROJECT") or "").strip()
@@ -96,7 +99,18 @@ class GooglePoliticalAdsClient:
             ]
         )
         client = bigquery.Client(project=self.project)
-        for row in client.query(sql, job_config=job_config).result():
+        ws.checkpoint()
+        query = client.query(sql, job_config=job_config)
+        if ws.current.get():
+            try:
+                while not query.done():
+                    ws.wait(1)
+                ws.checkpoint()
+            except ws.AccessLost:
+                query.cancel()
+                raise
+        for row in query.result():
+            ws.checkpoint(force=False)
             item = dict(row.items())
             item["creative_page_url"] = creative_url(str(item.get("advertiser_id") or ""), str(item.get("ad_id") or ""), str(item.get("creative_page_url") or item.get("ad_url") or ""))
             yield item

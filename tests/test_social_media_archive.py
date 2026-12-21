@@ -1374,7 +1374,8 @@ class SocialMediaArchiveTests(unittest.TestCase):
         self.assertNotIn('name="operation" value="plan"', rendered)
         self.assertIn('name="x_accounts" value="example"', rendered)
         self.assertIn('id="archive-plan-results"', rendered)
-        self.assertIn("scrollIntoView", rendered)
+        self.assertIn('data-scroll-plan', rendered)
+        self.assertNotIn("<script>", rendered)
 
     def test_result_links_include_the_deployment_url_prefix(self):
         batch = ArchiveBatch(
@@ -1412,7 +1413,8 @@ class SocialMediaArchiveTests(unittest.TestCase):
         )
 
         self.assertNotIn(">Run Archiving</button>", rendered)
-        self.assertIn("scrollIntoView", rendered)
+        self.assertIn('data-scroll-plan', rendered)
+        self.assertNotIn("<script>", rendered)
 
     def test_archive_operation_queues_each_batch_without_running_inline(self):
         form = {

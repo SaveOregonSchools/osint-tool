@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
+import workspaces as ws
 from common import get_form_bool, h, parse_int
 from osint_common import CORE_HEADERS, compact_json, core_row
 from providers.instaloader_runner import iter_instaloader_json, run_instaloader_profile
@@ -68,7 +69,7 @@ def iter_row_dicts(form: dict[str, Any]) -> Iterator[dict[str, Any]]:
     if not target:
         raise ValueError("Enter an Instagram public profile or post shortcode.")
     max_posts = parse_int(form.get("max_posts", 25), 25, 1, 500)
-    output_dir = "data/instaloader"
+    output_dir = str(ws.private_path("instaloader"))
     result = run_instaloader_profile(
         target,
         output_dir,
